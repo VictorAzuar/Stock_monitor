@@ -3,6 +3,7 @@ import { current, instrument, addInstrument, createCollection, newDashboard, mov
 import { load, save, snapshot, download, csv, workerOrigin, endpointKey, rememberKey } from './storage.js';
 import { align, clip, isoDate, quality, seconds } from './analytics.js';
 import { Session, describe } from './market-data.js';
+import { tabCacheEnabled, setTabCachePreference, TabMarketCache } from './market-cache.js';
 import { collect, itemsFor } from './news.js';
 import { draw, dispose } from './charts.js';
 import { action, btn, esc, header, sidebar, controls, notice, cardHead, priceView, feed, compactFeed, comparison } from './view.js';
@@ -186,20 +187,32 @@ function fetchCard(a,attempt=0) {
   const previous = records.get(a.id);
   const retrying = attempt > 0 && !!previous;
   const record = { ...previous, busy:true };
+  if (!record.series) {
+    const cached=api.peekSeries(a.id,p.window);
+    if (cached) { record.series=cached.result; record.seriesStale=cached.stale; }
+  }
+  if (showCard && !record.quote) {
+    const cached=api.peekQuote(a);
+    if (cached) { record.quote=cached.result; record.quoteStale=cached.stale; }
+  }
   records.set(a.id,record);
   const limited = error => error?.code === 'RATE_LIMIT';
   const needHistory = !retrying || limited(record.seriesError) || limited(record.fxError);
   const needQuote = showCard && (!retrying || limited(record.quoteError) || limited(record.quoteError?.fallbackError));
   const needFeed = showCard && (!retrying || record.feed?.issues?.some(limited));
   record.loadingFeed = needFeed;
+  if (record.series || record.quote) paint(a,'price');
   const active = () => epoch === run && records.get(a.id) === record;
   function failed(key,error) {
     if (!active()) return;
     record[key] = error;
+    if (key === 'seriesError' && record.series) record.seriesStale=true;
+    if (key === 'quoteError' && record.quote) record.quoteStale=true;
   }
   const history = needHistory ? api.series(a.id,p.window).then(async s => {
     if (!active()) return;
     record.series = s;
+    record.seriesStale=false;
     delete record.seriesError;
     if (showCard || p.currency === 'local') return;
     const unit = s.currency || a.currency;
@@ -212,7 +225,7 @@ function fetchCard(a,attempt=0) {
   }).catch(e => failed('seriesError',e)).finally(() => { if (active()) paint(a,'price'); }) : Promise.resolve();
   const tasks = [history];
   if (needQuote) {
-    tasks.push(api.quote(a).then(q => { record.quote=q; delete record.quoteError; }).catch(e => failed('quoteError',e))
+    tasks.push(api.quote(a).then(q => { record.quote=q; record.quoteStale=false; delete record.quoteError; }).catch(e => failed('quoteError',e))
       .finally(() => { if (active()) paint(a,'price'); }));
   }
   if (needFeed) {
@@ -248,6 +261,7 @@ async function connect(form,values) {
   if (!modal.open || !form.isConnected) { candidate.close(); return; }
   session?.close();
   session = candidate; origin = candidate.origin; diag = next;
+  session.useTabCache(tabCacheEnabled());
   try {
     localStorage.setItem(endpointKey,origin);
     if (remembered) localStorage.setItem(rememberKey,origin);
@@ -317,7 +331,7 @@ async function click(act,id) {
     case 'logout': {
       const currentSession = session;
       try { localStorage.removeItem(rememberKey); } catch { /* Attempt cookie removal regardless. */ }
-      currentSession.close(); session=null; diag=null; remote=[]; selected=null; modal.close(); render();
+      currentSession.clearTabCache(); currentSession.close(); session=null; diag=null; remote=[]; selected=null; modal.close(); render();
       try { await currentSession.forget(); }
       catch { toast('Sesión cerrada localmente. No se pudo borrar la cookie del Worker.'); }
       return;
@@ -468,6 +482,13 @@ document.addEventListener('change',async e => {
     } catch { report('Panel JSON no válido, incompatible o demasiado grande.'); }
   }
   if (t.id === 'target') return dialogs.relations(d,t.value);
+  if (t.id === 'tab-market-cache') {
+    setTabCachePreference(t.checked);
+    if (session) session.useTabCache(t.checked);
+    else if (!t.checked && origin) new TabMarketCache(origin).clear();
+    toast(t.checked ? 'Caché temporal activada.' : 'Caché temporal desactivada.');
+    return;
+  }
   const pref=t.dataset.pref;
   if (!pref) return;
   d.prefs[pref]=pref === 'sma' ? Math.min(50,Math.max(2,Math.round(+t.value))) : pref === 'refresh' ? +t.value : t.value;
@@ -493,7 +514,7 @@ async function restoreSession() {
     candidate = new Session(origin);
     await candidate.restore();
     if (session || modal.open) { candidate.close(); return; }
-    session = candidate; diag = null; render();
+    session = candidate; diag = null; session.useTabCache(tabCacheEnabled()); render();
   } catch (e) {
     candidate?.close();
     if (e.code === 'AUTH') try { localStorage.removeItem(rememberKey); } catch { /* Storage unavailable. */ }

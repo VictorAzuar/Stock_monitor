@@ -1,5 +1,6 @@
 import { providers } from './config.js';
 import { workerOrigin } from './storage.js';
+import { TabMarketCache } from './market-cache.js';
 
 const messages = {
   TOKEN_SETUP:'Falta configurar el token del Worker o tiene un formato inválido',
@@ -32,10 +33,41 @@ export class Session {
   #controller = new AbortController();
   #batches = new Map();
   #quotes = new Map();
+  #tab;
   constructor(origin, token) {
     this.origin = workerOrigin(origin);
     this.#token = token || '';
   }
+  useTabCache(enabled,store) {
+    if (enabled) {
+      this.#tab = new TabMarketCache(this.origin,store);
+      for (const [id,entry] of this.#quotes) this.#tab.put('quote:'+id,entry);
+      for (const [url,entry] of this.#cache) {
+        const key=this.#cacheKey(url);
+        if (key) this.#tab.put(key,entry);
+      }
+    } else {
+      (this.#tab || new TabMarketCache(this.origin,store)).clear();
+      this.#tab=undefined;
+    }
+  }
+  clearTabCache() { (this.#tab || new TabMarketCache(this.origin)).clear(); }
+  #cacheKey(url) {
+    const parsed=new URL(url);
+    const path=parsed.pathname.slice(4);
+    return ['series','fx'].includes(path) ? path+':'+parsed.searchParams.toString() : null;
+  }
+  #entry(url) { return this.#cache.get(url) || this.#tab?.get(this.#cacheKey(url)); }
+  #quoteEntry(id) { return this.#quotes.get(id) || this.#tab?.get('quote:'+id); }
+  #seriesUrl(asset,window) {
+    return this.origin+'/v1/series?'+new URLSearchParams({asset,window:window==='session'?'24h':window});
+  }
+  #peek(entry) {
+    if (!entry || entry.storedAt < Date.now()-3600000) return null;
+    return { result:entry.result, stale:entry.until <= Date.now() };
+  }
+  peekSeries(asset,window) { return this.#peek(this.#entry(this.#seriesUrl(asset,window))); }
+  peekQuote(asset) { return this.#peek(this.#quoteEntry(asset.id)); }
   close() {
     this.#token = '';
     this.#cookie = false;
@@ -81,7 +113,10 @@ export class Session {
       this.#active++;
       this.#fetch(job.url).then(result => {
         if (job.ttl && !(Array.isArray(result) && result.some(x => x.error))) {
-          this.#cache.set(job.url, { result, until:Date.now() + job.ttl * 1000 });
+          const entry={ result, storedAt:Date.now(), until:Date.now() + job.ttl * 1000 };
+          this.#cache.set(job.url,entry);
+          const key=this.#cacheKey(job.url);
+          if (key) this.#tab?.put(key,entry);
           if (this.#cache.size > 128) this.#cache.delete(this.#cache.keys().next().value);
         }
         job.resolve(result);
@@ -111,7 +146,7 @@ export class Session {
   }
   request(path,params = {},priority = 1,ttl = 0) {
     const url = this.origin + '/v1/' + path + '?' + new URLSearchParams(params);
-    const cached = this.#cache.get(url);
+    const cached = this.#entry(url);
     if (cached?.until > Date.now()) return Promise.resolve(cached.result);
     if (this.#pending.has(url)) return this.#pending.get(url);
     const work = new Promise((resolve,reject) => {
@@ -122,7 +157,7 @@ export class Session {
     return work;
   }
   quote(asset) {
-    const cached = this.#quotes.get(asset.id);
+    const cached = this.#quoteEntry(asset.id);
     if (cached?.until > Date.now()) return Promise.resolve(cached.result);
     if (!this.#batches.has(asset.mic)) {
       this.#batches.set(asset.mic, []);
@@ -137,7 +172,12 @@ export class Session {
               const row = rows.find(x => x.asset === job.id);
               if (!row || row.error) job.reject(problem({ ...(row?.error || { code:'NO_QUOTE' }), fallbackError:row?.fallbackError }));
               else {
-                this.#quotes.set(job.id,{ result:row, until:Date.now()+45000 });
+                // A confirmed closed quote changes less frequently. Keep its
+                // timestamp visible and recheck within 15 minutes; do not infer
+                // market closure from time alone or a Finnhub quote.
+                const entry={ result:row, storedAt:Date.now(), until:Date.now()+(row.open===false?900000:45000) };
+                this.#quotes.set(job.id,entry);
+                this.#tab?.put('quote:'+job.id,entry);
                 if (this.#quotes.size > 128) this.#quotes.delete(this.#quotes.keys().next().value);
                 job.resolve(row);
               }

@@ -20,7 +20,7 @@ Sin credenciales puedes organizar el panel y registrar noticias y eventos propio
 - **Noticias y eventos.** Usa el menú para registrar material propio o gestionar entidades y vínculos. En cada tarjeta, **⋯** cambia las entidades relacionadas o recupera las relaciones del emisor. Los titulares muestran fuente, fecha y procedencia directa o relacionada. Pulsa el titular para ir al original cuando exista enlace y **Resumen** para ampliar el texto disponible.
 - **Tiempo.** Las 24 horas naturales, la última sesión y el cambio sobre el cierre anterior tienen significados distintos. El periodo controla la gráfica. El dato de cierre anterior se conserva aparte. Amplía la tarjeta, arrastra, pellizca o mantén pulsado para inspeccionar una muestra.
 - **Comparación.** En el selector de visualización elige rentabilidad, delta o delta suavizada. Activa y desactiva instrumentos en la leyenda. El selector de moneda permite comparar en divisa local o con tipos de cambio históricos simultáneos en EUR o USD.
-- **Actualización.** Por defecto es manual. En Configuración puedes seleccionar 5, 15, 30 o 60 minutos. La caché se respeta también al pulsar actualizar.
+- **Actualización.** Por defecto es manual. En Configuración puedes seleccionar 5, 15, 30 o 60 minutos. La caché se respeta también al pulsar actualizar. La opción de conservar gráficas y precios tras recargar reutiliza temporalmente datos en la misma pestaña, solo si el usuario confirma que tiene licencia para almacenarlos.
 - **Copias.** Importar y exportar permite guardar el panel JSON. La exportación de registros de sesión y CSV requiere confirmar permisos de almacenamiento. Un panel importado no establece una conexión ni restaura el token.
 
 ## Cobertura y costes

@@ -84,14 +84,26 @@ function article(n,d,a) {
 export function feed(d,a,record,showAll,connected,inDialog=false) {
   const { news, events } = itemsFor(d,a,record?.feed?.entries);
   if (!connected && !news.length && !events.length) return '';
-  const errors = [...new Set((record?.feed?.issues || []).map(describe))];
+  const errors = record?.feed?.issues || [];
   return `<div class="feed">
     <div class="row"><h3>Noticias</h3>${btn('manual','add','Añadir noticia o evento','',a.id)}</div>
     ${news.slice(0,showAll ? undefined : 2).map(n => article(n,d,a)).join('') || `<small>${record?.loadingFeed ? 'Consultando…' : 'Sin titulares disponibles'}</small>`}
     ${!inDialog && news.length > 2 ? action('more-news',showAll ? 'Ver menos' : 'Ver todas (' + news.length + ')','','text',a.id) : ''}
     <div class="events">${events.length ? '<h3>Próximos eventos</h3>' + events.slice(0,5).map(n => article(n,d,a)).join('') :
       '<small>Sin eventos confirmados</small>'}</div>
-    ${errors.map(s => `<small class="error">${esc(s)}</small>`).join('')}</div>`;
+    ${compactIssues(errors,!!(news.length||events.length))}</div>`;
+}
+
+// Keep errors readable without letting duplicated status text dominate cards.
+function compactIssues(errors,hasData=false,stale=false) {
+  const validErrors=errors.filter(Boolean);
+  const details=[...new Set(validErrors.map(e => typeof e==='string' ? e : describe(e)))];
+  const limited=validErrors.some(e => ['RATE_LIMIT','DAILY_LIMIT'].includes(e?.code));
+  const summary=stale ? (limited ? 'Datos anteriores · cuota' : 'Datos anteriores') :
+    limited ? 'Límite temporal' : hasData ? 'Cobertura parcial' : 'Consulta incompleta';
+  if (!details.length) return stale ? '<small class="data-status">Datos anteriores · actualizando…</small>' : '';
+  return '<details class="data-issues"><summary class="error">'+summary+'</summary><div>'+
+    details.map(w=>'<small>'+esc(w)+'</small>').join('')+'</div></details>';
 }
 
 export function compactFeed(d,a,record,connected) {
@@ -112,14 +124,15 @@ export function quoteView(q) {
   return `<div class="row price"><b>${num(q.price)} <small>${esc(q.currency)}</small></b>
     <div class="${sign(diff)}">${num(diff,true)} · ${pct(change(q.previousClose,q.price))}<small>vs. cierre anterior</small></div></div>
     <div class="quote-meta">${state} · ${quality(q)}<br>${providers[q.provider]} · ${timeLabel(q.time)}</div>
-    ${q.warning ? `<small class="error">${esc(describe(q.warning))} · alternativa de ${esc(providers[q.provider])}</small>` : ''}`;
+    `;
 }
 export function priceView(d,a,r,connected,full) {
   if (!connected) return { html:`<div class="pending"><b>—</b><span>${icon('lock')}Sin datos</span></div>` };
   const series = r?.series;
   const { points,session } = clip(series?.points || [],d.prefs.window,a.timezone);
   const trend = points.length > 1 ? change(points[0].close,points.at(-1).close) : null;
-  const warnings = [r?.quoteError,r?.quoteError?.fallbackError,r?.seriesError].filter(Boolean).map(describe);
+  const warnings = [r?.quoteError,r?.quoteError?.fallbackError,r?.seriesError,r?.quote?.warning].filter(Boolean);
+  const stale = Boolean(r?.quoteStale || r?.seriesStale);
   const final = points.at(-1);
   const latest = !r?.quote && final ? `<div class="price"><b>${num(final.close)} <small>${esc(series.currency || a.currency)}</small></b></div>` : '';
   const html = (r?.quote ? quoteView(r.quote) : latest || '<div class="price"><b>—</b></div>') +
@@ -128,8 +141,8 @@ export function priceView(d,a,r,connected,full) {
       <div class="plot"></div>
       ${full ? '' : '<div class="cursor card-cursor"></div>'}
       <div class="quote-meta">Twelve Data · ${timeLabel(final.time, series.interval === '1day')}${quality(final) === 'Obsoleto' ? ' · obsoleto' : ''}${series.dropped ? ' · muestras incompletas' : ''}</div>` :
-      `<small class="placeholder">${r?.seriesError ? 'Histórico no disponible' : series ? 'Sin muestras en la ventana' : 'Consultando mercado…'}</small>`)
-    + warnings.map(w => `<small class="error">${esc(w)}</small>`).join('');
+      `<small class="placeholder">${['RATE_LIMIT','DAILY_LIMIT'].includes(r?.seriesError?.code) ? 'Esperando créditos' : r?.seriesError ? 'Histórico no disponible' : series ? 'Sin muestras en la ventana' : 'Consultando mercado…'}</small>`)
+    + compactIssues(warnings,!!(points.length||r?.quote),stale);
   return { html, points, trend, interval:series?.interval, currency:series?.currency || a.currency, full };
 }
 
@@ -144,6 +157,7 @@ export function comparison(d,assets,records,hidden,connected) {
       if (r?.seriesError) issues.add(label + ' · ' + describe(r.seriesError));
       continue;
     }
+    if (r.seriesStale || r.seriesError) issues.add(label + ' · datos anteriores' + (r.seriesError ? ' · ' + describe(r.seriesError) : ''));
     interval = r.series.interval;
     const subset = clip(r.series.points,p.window,a.timezone);
     let points = subset.points;
@@ -171,7 +185,7 @@ export function comparison(d,assets,records,hidden,connected) {
       <i style="background:${colorFor(a.id)}"></i>${esc(a.ticker)}<small>${esc(a.mic)}</small></button>`).join('')}</div>
     <div class="cursor" aria-live="off"></div>
     ${rows.length ? '<div class="plot"></div>' : `<div class="empty">${icon('bars')}${connected ? 'Sin series visibles todavía' : 'Conecta el Worker para comparar los activos'}</div>`}
-    <div class="issues">${[...issues].map(x => `<small>${esc(x)}</small>`).join('')}</div>`;
+    ${issues.size ? `<details class="data-issues"><summary>Información de series (${issues.size})</summary><div>${[...issues].map(x=>`<small>${esc(x)}</small>`).join('')}</div></details>` : ''}`;
   return { html, rows, interval };
 }
 

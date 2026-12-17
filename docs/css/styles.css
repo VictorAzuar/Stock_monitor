@@ -345,3 +345,9 @@ input[type=checkbox] { accent-color:var(--accent); width:18px; height:18px; min-
 .compact-readout strong { font-size:13px }
 .compact-readout small { font-size:9px }
 .card .card-cursor { display:none }
+
+/* One compact summary; diagnostics are accessible without expanding each card. */
+.data-status,.data-issues { color:var(--amber); font-size:11px; line-height:1.35; margin-top:3px }
+.data-issues summary { margin:0; padding:2px 0; font-size:inherit; line-height:inherit }
+.data-issues>div { display:grid; gap:3px; padding:4px 0; color:var(--muted); overflow-wrap:anywhere }
+.compact .data-status,.compact .data-issues { font-size:9px }

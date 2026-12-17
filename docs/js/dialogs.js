@@ -2,6 +2,7 @@ import { action, btn, esc, options, sidebar } from './view.js';
 import { current, instrument, sources } from './dashboards.js';
 import { providers, refreshOptions } from './config.js';
 import { describe } from './market-data.js';
+import { tabCacheEnabled } from './market-cache.js';
 import { badge, icon } from './icons.js';
 
 export const modal = document.querySelector('#modal');
@@ -34,6 +35,8 @@ export function settings(d,origin,connected,diag) {
     <div class="section"><h3>Preferencias</h3><label>Actualización con el panel visible
     <select data-pref="refresh">${options(Object.fromEntries(refreshOptions.map(n => [n,n ? 'Cada ' + n + ' minutos' : 'Solo manual'])),d.prefs.refresh)}</select></label>
     <p class="hint">Cada consulta puede consumir créditos. El Worker aplica caché y límites por proveedor.</p>
+    <label class="inline"><input id="tab-market-cache" type="checkbox" ${tabCacheEnabled()?'checked':''}>Conservar gráficas y precios al recargar la pestaña</label>
+    <p class="hint">Reutilización en esta pestaña durante un máximo de una hora. Actívala solo si tu licencia permite almacenar datos durante ese plazo. No se guardan claves ni noticias.</p>
     <div class="actions">${action('transfer','Datos del panel','data') }
     <a class="button" href="https://github.com/VictorAzuar/Stock_monitor/blob/main/DEPLOYMENT.md" rel="noopener noreferrer" target="_blank">Guía de conexión ${icon('arrow')}</a></div>
     </div>`,'','settings');

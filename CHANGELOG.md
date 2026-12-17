@@ -1,5 +1,11 @@
 # Cambios
 
+## Caché de pestaña y avisos compactos · 18 de diciembre de 2026
+
+- Caché de precios y series opcional, con reutilización tras recargar la misma pestaña, TTL de frescura y conservación temporal de muestras anteriores cuando falla la actualización.
+- Cotización con mercado cerrado explícito: 15 minutos de reutilización. No se infiere cierre en cotizaciones sin ese dato.
+- Avisos de cuota y cobertura compactos, con detalle desplegable y marcas de datos anteriores.
+
 ## Sesión recordada · 18 de diciembre de 2026
 
 - Opción de mantener la sesión durante 30 días con una cookie firmada, HttpOnly, Secure y Partitioned. No se persiste el token personal en JavaScript.
