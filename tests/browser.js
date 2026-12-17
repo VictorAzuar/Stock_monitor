@@ -39,6 +39,14 @@ try {
     console.log(w,h,'✓',n,'columns');
   }
   await size(390,844);
+  await act('layout','#controls');
+  assert.equal(await page.locator('#board').evaluate(el => getComputedStyle(el).gridTemplateColumns.split(' ').length),2);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth),390);
+  await page.reload();
+  await page.waitForSelector('#board.compact .card');
+  assert.equal(await page.locator('#board').evaluate(el => getComputedStyle(el).gridTemplateColumns.split(' ').length),2);
+  await act('layout','#controls');
+  await page.waitForSelector('#board:not(.compact) .card');
   await act('theme');
   await act('manage','#controls'); await act('duplicate','#modal');
   await page.fill('#copy [name=name]','Prueba de integración');
@@ -107,6 +115,45 @@ try {
   await page.getByText('Inicia tu sesión').waitFor();
   console.log('✓ Worker authentication, diagnostics, missing keys, session and cache isolation');
 
+  // Populated dashboard with deterministic monthly data, not real provider calls.
+  await page.unroute(worker + '/**');
+  const end=Math.floor(Date.now()/1800000)*1800;
+  const mockPoints=Array.from({ length:1000 },(_,i) => ({
+    time:end-(999-i)*1800,close:120+i/100+Math.sin(i/18)*3
+  }));
+  await page.route(worker + '/**',async route => {
+    const req=route.request(), url=new URL(req.url()), path=url.pathname;
+    const headers={'Access-Control-Allow-Origin':new URL(srv.url).origin,
+      'Access-Control-Allow-Headers':'Authorization','Access-Control-Allow-Methods':'GET, OPTIONS'};
+    if (req.method()==='OPTIONS') return route.fulfill({ status:204,headers });
+    const asset=url.searchParams.get('asset');
+    const data=path.endsWith('/diagnostics') ? { td:{configured:true,ok:true},fh:{configured:true,ok:true} }
+      : path.endsWith('/series') ? { asset,provider:'td',currency:'USD',interval:'30min',timeKind:'utc',retrievedAt:end,points:mockPoints }
+      : path.endsWith('/quotes') ? url.searchParams.get('assets').split(',').map(asset => ({
+          asset,provider:'td',currency:'USD',price:130,previousClose:128,time:end,open:true }))
+      : path.endsWith('/news') ? [{ id:'test-'+asset,headline:'Titular de prueba',source:'Prueba',kind:'news',provider:'fh',publishedAt:end }]
+      : [];
+    await route.fulfill({ status:200,headers,json:{schemaVersion:1,data} });
+  });
+  await page.selectOption('[data-pref=market]','US');
+  await page.tap('[data-act=window][data-id="1m"]');
+  await act('settings','#connection');
+  await login(testToken);
+  await page.waitForSelector('.card .plot canvas');
+  await act('layout','#controls');
+  await page.waitForSelector('#board.compact .card .scrub-layer');
+  assert.equal(await page.locator('#board').evaluate(el => getComputedStyle(el).gridTemplateColumns.split(' ').length),2);
+  await page.waitForSelector('.compact-feed');
+  assert.equal(await page.locator('#board .headline').count(),0);
+  await page.waitForFunction(() => [...document.querySelectorAll('.compact-feed b')].some(el => Number(el.textContent)>0));
+  await act('open-feed','.card');
+  await page.getByText('Titular de prueba',{exact:true}).first().waitFor();
+  await close();
+  await act('layout','#controls');
+  await page.waitForSelector('#board:not(.compact) .headline');
+  console.log('✓ Populated dashboard, compact cards, news detail and original layout');
+
+
   // Exercise renderer mechanics independently of the app and its financial data sources.
   await page.evaluate(async () => {
     const { draw }=await import('./js/charts.js');
@@ -140,6 +187,29 @@ try {
   assert.notEqual((await range()).from,after.from);
   await size(844,390);
   assert.equal(await page.locator('#render-test .tv-lightweight-charts').evaluate(n=>n.clientWidth),844);
+  // Card scrubbing uses immediate horizontal touch selection; no long press.
+  await size(390,844);
+  await page.evaluate(async () => {
+    const { draw,dispose } = await import('./js/charts.js');
+    const div=document.getElementById('render-test');
+    dispose(div);
+    div.style.cssText='position:fixed;left:8px;top:100px;width:175px;height:150px;z-index:100;background:#111';
+    const points=Array.from({ length:30 },(_,i) => ({ time:Date.UTC(2026,10,1+i)/1000, value:100+i }));
+    const renderer=draw(div,[{ label:'NVDA',color:'#44ccaa',points }],{ scrub:true,compact:true,interval:'1day',currency:'USD',
+      onCursor:s => { div.dataset.cursor=s; } });
+    div.getChartOptions=() => renderer.options();
+  });
+  await page.waitForSelector('#render-test .scrub-layer');
+  const chartOptions = await page.evaluate(() => document.getElementById('render-test').getChartOptions());
+  assert.equal(chartOptions.rightPriceScale.visible,true);
+  assert.equal(chartOptions.timeScale.visible,true);
+  await touch('touchStart',[[30,150]]);
+  await page.waitForFunction(() => /NVDA.*USD/.test(document.getElementById('render-test').dataset.cursor));
+  const cursorBefore=await page.locator('#render-test').getAttribute('data-cursor');
+  await touch('touchMove',[[95,150]]);
+  await page.waitForFunction(before => document.getElementById('render-test').dataset.cursor !== before,cursorBefore);
+  await touch('touchEnd',[]);
+  assert.match(await page.locator('#render-test').getAttribute('data-cursor'),/\d{2}\/\d{2}\/2026.*NVDA.*USD/);
   await page.context().setOffline(true);
   await page.reload();
   await page.waitForSelector('.card');

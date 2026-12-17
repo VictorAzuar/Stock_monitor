@@ -54,7 +54,8 @@ export function controls(d,count) {
     <div class="segments" role="group" aria-label="Ventana temporal">${Object.entries(windows).map(([k,v]) =>
       `<button data-act="window" data-id="${k}" aria-pressed="${p.window === k}">${v}</button>`).join('')}</div></div>
     <div class="row subline"><span>${count} ${count === 1 ? 'activo' : 'activos'} · ${p.window === '24h' ? 'Últimas 24 h' : p.window === 'session' ? 'Última sesión' : windows[p.window]} · ${['24h','session'].includes(p.window) ? '5 min' : p.window === '5d' ? '15 min' : p.window === '1m' ? '30 min' : 'diario'}</span>
-      <button data-act="settings">${icon('refresh')}${p.refresh ? 'Cada ' + p.refresh + ' min' : 'Manual'}</button></div>`;
+      <div class="row view-tools">${p.mode === 'cards' ? `<button class="layout-toggle" data-act="layout" aria-pressed="${p.layout === 'compact'}" title="Cambiar densidad de tarjetas">${icon('grid')}${p.layout === 'compact' ? 'Compacta' : 'Normal'}</button>` : ''}
+      <button data-act="settings">${icon('refresh')}${p.refresh ? 'Cada ' + p.refresh + ' min' : 'Manual'}</button></div></div>`;
 }
 export function notice(connected,origin,diag) {
   if (!connected) return `<div class="notice"><div class="symbol">${icon('connect')}</div>
@@ -80,17 +81,28 @@ function article(n,d,a) {
     <span>${esc(tag)}</span> · ${esc(n.source)} · ${n.eventDate ? esc(n.eventDate) : timeLabel(n.publishedAt)}</div>
     ${n.summary ? `<details><summary>Resumen</summary><p>${esc(n.summary)}</p></details>` : ''}</div>`;
 }
-export function feed(d,a,record,showAll,connected) {
+export function feed(d,a,record,showAll,connected,inDialog=false) {
   const { news, events } = itemsFor(d,a,record?.feed?.entries);
   if (!connected && !news.length && !events.length) return '';
   const errors = [...new Set((record?.feed?.issues || []).map(describe))];
   return `<div class="feed">
     <div class="row"><h3>Noticias</h3>${btn('manual','add','Añadir noticia o evento','',a.id)}</div>
     ${news.slice(0,showAll ? undefined : 2).map(n => article(n,d,a)).join('') || `<small>${record?.loadingFeed ? 'Consultando…' : 'Sin titulares disponibles'}</small>`}
-    ${news.length > 2 ? action('more-news',showAll ? 'Ver menos' : 'Ver todas (' + news.length + ')','','text',a.id) : ''}
+    ${!inDialog && news.length > 2 ? action('more-news',showAll ? 'Ver menos' : 'Ver todas (' + news.length + ')','','text',a.id) : ''}
     <div class="events">${events.length ? '<h3>Próximos eventos</h3>' + events.slice(0,5).map(n => article(n,d,a)).join('') :
       '<small>Sin eventos confirmados</small>'}</div>
     ${errors.map(s => `<small class="error">${esc(s)}</small>`).join('')}</div>`;
+}
+
+export function compactFeed(d,a,record,connected) {
+  const { news, events } = itemsFor(d,a,record?.feed?.entries);
+  if (!connected && !news.length && !events.length) return '';
+  const count = list => record?.loadingFeed ? '…' : list.length;
+  return `<button class="compact-feed" data-act="open-feed" data-id="${esc(a.id)}" aria-label="Noticias y próximos eventos de ${esc(a.ticker)}">
+    <span>${icon('news')}Noticias <b>${count(news)}</b></span>
+    <span>${icon('calendar')}Eventos <b>${count(events)}</b></span>
+    ${record?.feed?.issues?.length ? '<small class="error">Cobertura parcial</small>' : ''}
+  </button>`;
 }
 
 export function quoteView(q) {
@@ -114,10 +126,11 @@ export function priceView(d,a,r,connected,full) {
     (points.length ? `<div class="row trend"><span>${session ? 'Última sesión · ' + session : 'Ventana · ' + windows[d.prefs.window]}</span>
       <strong class="${sign(trend)}">${pct(trend)}</strong></div>
       <div class="plot"></div>
+      ${full ? '' : '<div class="cursor card-cursor"></div>'}
       <div class="quote-meta">Twelve Data · ${timeLabel(final.time, series.interval === '1day')}${quality(final) === 'Obsoleto' ? ' · obsoleto' : ''}${series.dropped ? ' · muestras incompletas' : ''}</div>` :
       `<small class="placeholder">${r?.seriesError ? 'Histórico no disponible' : series ? 'Sin muestras en la ventana' : 'Consultando mercado…'}</small>`)
     + warnings.map(w => `<small class="error">${esc(w)}</small>`).join('');
-  return { html, points, trend, interval:series?.interval, full };
+  return { html, points, trend, interval:series?.interval, currency:series?.currency || a.currency, full };
 }
 
 export function comparison(d,assets,records,hidden,connected) {

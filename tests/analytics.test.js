@@ -81,3 +81,12 @@ test('non-equivalent daily deltas are not plotted as comparable observations',()
   const values=align([{ points:[{ time:200,previous:100,value:1 }] },{ points:[{ time:200,previous:50,value:2 }] }]);
   assert.deepEqual(values.map(x => x.points),[[{ time:200 }],[{ time:200 }]]);
 });
+
+test('compact preference is persisted and older dashboards retain normal layout',() => {
+  const d=newDashboard();
+  assert.equal(d.prefs.layout,'normal');
+  delete d.prefs.layout;
+  assert.equal(validate(d).prefs.layout,'normal');
+  d.prefs.layout='compact';
+  assert.equal(validate(d).prefs.layout,'compact');
+});

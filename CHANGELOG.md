@@ -1,5 +1,10 @@
 # Cambios
 
+## Mejoras de visualización · 17 de diciembre de 2026
+
+- Ejes de precio y tiempo en todas las gráficas, etiquetas adaptadas al ancho y a la escala temporal, y cursor táctil con valor y fecha de cada muestra.
+- Modo compacto de dos columnas en móvil, con resúmenes de noticias y eventos y acceso a sus detalles. La preferencia se conserva en el panel y el cambio reutiliza los datos disponibles.
+
 ## Hotfix 0.1.0 · 17 de diciembre de 2026
 
 - Corregida la llamada a `fetch` nativa en Cloudflare Workers para evitar errores de contexto de ejecución en ambos proveedores.

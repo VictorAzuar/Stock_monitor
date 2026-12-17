@@ -47,7 +47,7 @@ export function newDashboard() {
   relate('TSM','NVDA AMD');
   relate('ASML','NVDA AMD INTC TSM AVGO MU');
   return { schemaVersion:1, entities,instruments,collections,relations,overrides:[],manual:[],
-    prefs:{ collection:collections[0].id, market:'all', mode:'cards', window:'24h', theme:'dark', sma:5, refresh:0, currency:'local', hidden:[] } };
+    prefs:{ collection:collections[0].id, market:'all', mode:'cards', layout:'normal', window:'24h', theme:'dark', sma:5, refresh:0, currency:'local', hidden:[] } };
 }
 
 export const current = d => d.collections.find(c => c.id === d.prefs.collection);
@@ -122,7 +122,7 @@ export function validate(data) {
   ok(Object.hasOwn(markets,p.market) && Object.hasOwn(modes,p.mode) && Object.hasOwn(windows,p.window));
   ok(['light','dark'].includes(p.theme) && Number.isInteger(p.sma) && p.sma >= 2 && p.sma <= 50);
   ok(refreshOptions.includes(p.refresh) && ['local','EUR','USD'].includes(p.currency));
-  const prefs = { collection:ref(cs,p.collection), market:p.market, mode:p.mode, window:p.window,
+  const prefs = { collection:ref(cs,p.collection), market:p.market, mode:p.mode, layout:p.layout === 'compact' ? 'compact' : 'normal', window:p.window,
     theme:p.theme, sma:p.sma, refresh:p.refresh, currency:p.currency, hidden:refs(ins,p.hidden || []) };
   return { schemaVersion:1, entities, instruments, collections, relations, overrides, manual, prefs };
 }

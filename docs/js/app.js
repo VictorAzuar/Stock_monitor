@@ -5,7 +5,7 @@ import { align, clip, isoDate, quality, seconds } from './analytics.js';
 import { Session, describe } from './market-data.js';
 import { collect, itemsFor } from './news.js';
 import { draw, dispose } from './charts.js';
-import { action, btn, esc, header, sidebar, controls, notice, cardHead, priceView, feed, comparison } from './view.js';
+import { action, btn, esc, header, sidebar, controls, notice, cardHead, priceView, feed, compactFeed, comparison } from './view.js';
 import * as dialogs from './dialogs.js';
 
 const $ = s => document.querySelector(s);
@@ -72,7 +72,7 @@ function render() {
   $('#rail').innerHTML = sidebar(d);
   $('#controls').innerHTML = controls(d,assets.length);
   $('#connection').innerHTML = notice(!!session,origin,diag);
-  board.className = p.mode === 'cards' ? 'grid' : 'compare';
+  board.className = p.mode === 'cards' ? 'grid' + (p.layout === 'compact' ? ' compact' : '') : 'compare';
   board.replaceChildren();
   if (!assets.length) {
     board.innerHTML = `<div class="empty"><b>${current(d).assets.length ? 'Sin activos en este mercado' : 'Colección vacía'}</b>
@@ -123,8 +123,10 @@ function paintPrice(node,a,r,full=false) {
   if (!view.points?.length) return;
   const color = getComputedStyle(document.documentElement).getPropertyValue(view.trend < 0 ? '--red' : view.trend > 0 ? '--green' : '--accent').trim();
   const rows = [{ label:a.ticker,color,points:view.points.map(p => ({ time:p.time,value:p.close })) }];
-  const chart = draw(target.querySelector('.plot'),rows,{ interactive:full,interval:view.interval,
-    onCursor:full ? s => { const out = modal.querySelector('.cursor'); if (out) out.textContent=s; } : null });
+  const chart = draw(target.querySelector('.plot'),rows,{ interactive:full,scrub:!full,
+    compact:!full && d.prefs.layout === 'compact',interval:view.interval,currency:view.currency,
+    onCursor:s => { const out = full ? modal.querySelector('.cursor') : target.querySelector('.cursor');
+      if (out) out.textContent=s; } });
   if (full) compareChart = chart;
 }
 function paint(a,part='all') {
@@ -140,7 +142,12 @@ function paint(a,part='all') {
     paintPrice(node,a,r);
     if (expanded === a.id && modal.open && modal.dataset.kind === 'expanded') paintPrice(modal,a,r,true);
   }
-  if (part !== 'price') node.querySelector('.bottom').innerHTML = feed(d,a,r,more.has(a.id),!!session);
+  if (part !== 'price') {
+    node.querySelector('.bottom').innerHTML = d.prefs.layout === 'compact'
+      ? compactFeed(d,a,r,!!session) : feed(d,a,r,more.has(a.id),!!session);
+    if (expanded === a.id && modal.open && modal.dataset.kind === 'feed')
+      modal.querySelector('.feed-content').innerHTML = feed(d,a,r,true,!!session,true);
+  }
 }
 function plotComparison() {
   if (d.prefs.mode === 'cards') return;
@@ -318,6 +325,18 @@ async function click(act,id) {
       return;
     }
     case 'inherit': d.overrides=d.overrides.filter(o => o.asset !== id); break;
+    case 'layout':
+      d.prefs.layout = d.prefs.layout === 'compact' ? 'normal' : 'compact';
+      board.classList.toggle('compact',d.prefs.layout === 'compact');
+      persist();
+      $('#controls').innerHTML = controls(d,assets.length);
+      for (const asset of assets) paint(asset);
+      return;
+    case 'open-feed':
+      expanded=a.id;
+      show(a.ticker + ' · Noticias y eventos',`<div class="feed-content">${feed(d,a,records.get(a.id),true,!!session,true)}</div>`,'','feed');
+      if (!records.has(a.id)) fetchCard(a);
+      return;
     case 'expand': return expand(a);
     case 'fit': return compareChart?.timeScale().fitContent();
     case 'toggle':
