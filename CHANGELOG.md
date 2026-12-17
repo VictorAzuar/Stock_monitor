@@ -1,5 +1,11 @@
 # Cambios
 
+## Hotfix 0.1.0 · 17 de diciembre de 2026
+
+- Corregida la llamada a `fetch` nativa en Cloudflare Workers para evitar errores de contexto de ejecución en ambos proveedores.
+- Activada la compatibilidad con `redirect: error` para rechazar redirecciones salientes sin enviar credenciales a otros destinos.
+- Habilitada la observabilidad persistente del Worker y añadidos logs estructurados de proveedor, estado HTTP, duración, reintentos y diagnóstico, sin credenciales ni datos de respuesta.
+
 ## 0.1.0 · 17 de diciembre de 2026
 
 - Primera versión del monitor personal en español, instalable en Android, con tema oscuro y claro.

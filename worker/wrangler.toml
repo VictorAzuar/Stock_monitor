@@ -1,6 +1,7 @@
 name = "stock-monitor-api"
 main = "src/index.js"
 compatibility_date = "2026-10-01"
+compatibility_flags = ["fetch_redirect_error"]
 workers_dev = true
 preview_urls = false
 
@@ -8,7 +9,12 @@ preview_urls = false
 ALLOWED_ORIGIN = "https://victorazuar.github.io"
 
 [observability]
-enabled = false
+enabled = true
+head_sampling_rate = 1.0
+
+[observability.logs]
+enabled = true
+invocation_logs = true
 
 [[durable_objects.bindings]]
 name = "GATE"

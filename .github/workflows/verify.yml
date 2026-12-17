@@ -31,5 +31,6 @@ jobs:
       - run: npm run vendor && git diff --exit-code -- docs/vendor
       - run: npm test
       - run: npm run check:worker
+      - run: node tests/provider-runtime.js
       - run: npx playwright install --with-deps --only-shell chromium
       - run: npm run test:browser

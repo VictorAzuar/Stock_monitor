@@ -22,39 +22,68 @@ export function checkBody(body, provider) {
 
 export class Gateway {
   cache = new Cache();
-  constructor(env, kv, network = fetch) {
+  // Do not store Workers' native fetch directly: calling it as a Gateway method
+  // would supply the wrong receiver and throw "Illegal invocation" in workerd.
+  constructor(env, kv, network = (...args) => globalThis.fetch(...args)) {
     this.keys = { td: env.TWELVE_DATA_API_KEY, fh: env.FINNHUB_API_KEY };
     this.budget = new Budget(kv);
     this.network = network;
   }
   async get(p, endpoint, query, ttl, weight = 1) {
-    const key = this.keys[p];
-    if (!key) throw new Fault('MISSING_KEY', 503, p);
     const [base, allowed] = origins[p];
     requireThat(allowed.includes(endpoint));
+    const key = this.keys[p];
+    if (!key) {
+      console.error({ event: 'provider.request.failed', provider: p, endpoint,
+        phase: 'configuration', code: 'MISSING_KEY' });
+      throw new Fault('MISSING_KEY', 503, p);
+    }
     const url = new URL(endpoint, base);
     url.search = new URLSearchParams(query);
     const headers = p === 'td' ? { Authorization: 'apikey ' + key } : { 'X-Finnhub-Token': key };
     return this.cache.once(url.href, ttl, async () => {
       for (let attempt = 0; ; attempt++) {
-        this.budget.take(p, weight);
+        const started = Date.now();
+        let phase = 'budget', httpStatus = null;
+        const log = () => ({ provider: p, endpoint, attempt: attempt + 1,
+          phase, httpStatus, durationMs: Date.now() - started });
         try {
+          this.budget.take(p, weight);
+          phase = 'fetch';
           const response = await this.network(url.href, {
             headers, redirect: 'error', signal: AbortSignal.timeout(8500)
           });
+          httpStatus = response.status;
+          phase = 'http';
           if (!response.ok) {
             const retry = response.headers.get('Retry-After');
             const wait = Number(retry) || Math.ceil(Date.parse(retry) / 1000 - now()) || 0;
             throw upstreamError(response.status, p, Math.max(0, wait));
           }
           // No upstream error strings, raw headers, or response bodies cross the public API.
+          phase = 'body';
           const text = await response.text();
           if (text.length > 4000000 || text.includes(key)) throw new Fault('INVALID_DATA', 502, p);
-          return { data: checkBody(JSON.parse(text), p), retrievedAt: now() };
+          phase = 'decode';
+          const data = checkBody(JSON.parse(text), p);
+          console.log({ event: 'provider.request.ok', ...log() });
+          return { data, retrievedAt: now() };
         } catch (e) {
-          const error = e instanceof Fault ? e : new Fault('NETWORK', 502, p);
+          // Unexpected budget/storage errors must remain internal, not become network retries.
+          const error = e instanceof Fault ? e : phase === 'budget' ? new Fault('INTERNAL', 500, p) : new Fault('NETWORK', 502, p);
           // 429 retries are scheduled on the client after Retry-After, never in a tight loop.
-          if (attempt >= 2 || !['NETWORK','UPSTREAM'].includes(error.code)) throw error;
+          const retrying = attempt < 2 && ['NETWORK','UPSTREAM'].includes(error.code);
+          // Log only controlled fields. Never include URLs, queries, headers, keys,
+          // response bodies, stack traces or arbitrary exception messages.
+          const exceptionType = e instanceof Fault ? 'Fault' : e instanceof TypeError ? 'TypeError'
+            : e instanceof SyntaxError ? 'SyntaxError'
+            : e instanceof DOMException && e.name === 'TimeoutError' ? 'TimeoutError'
+            : e instanceof DOMException && e.name === 'AbortError' ? 'AbortError' : 'Other';
+          const record = { event: retrying ? 'provider.request.retry' : 'provider.request.failed',
+            ...log(), code: error.code, exceptionType, retryAfter: error.retryAfter };
+          if (retrying) console.warn(record);
+          else console.error(record);
+          if (!retrying) throw error;
           await new Promise(resolve => setTimeout(resolve, 300 * 2 ** attempt + Math.random() * 150));
         }
       }

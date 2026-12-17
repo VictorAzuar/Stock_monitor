@@ -132,3 +132,39 @@ test('transient errors use bounded retries and keep the original quota weight',a
   await gateway.get('fh','news',{category:'general'},5);
   assert.equal(n,2);
 });
+
+test('default fetch keeps the global receiver required by Workers', async t => {
+  let calls = 0;
+  t.mock.method(globalThis, 'fetch', function(url, init) {
+    assert.equal(this, globalThis, 'native fetch requires its global receiver');
+    assert.equal(new URL(url).hostname, 'finnhub.io');
+    assert.equal(init.headers['X-Finnhub-Token'], env.FINNHUB_API_KEY);
+    calls++;
+    return Response.json({ c: 150, t: 1631772000 });
+  });
+  const result = await new Gateway(env,storage()).get('fh','quote',{ symbol:'AAPL' },60);
+  assert.equal(result.data.c,150);
+  assert.equal(calls,1);
+});
+
+test('structured provider logs expose status and retry metadata but never secrets or raw data', async t => {
+  const events = [];
+  for (const level of ['log','warn','error']) t.mock.method(console,level, record => events.push(record));
+  let calls = 0;
+  const secret = env.FINNHUB_API_KEY;
+  const gateway = new Gateway(env,storage(),async () => {
+    if (++calls === 1) throw new TypeError('arbitrary exception with ' + secret);
+    return new Response('private response body ' + secret,{ status:401 });
+  });
+  await assert.rejects(gateway.get('fh','quote',{ symbol:'PRIVATE_QUERY_VALUE' },60),{ code:'PROVIDER_AUTH' });
+  assert.equal(calls,2);
+  assert.equal(events[0].event,'provider.request.retry');
+  assert.equal(events[0].phase,'fetch');
+  assert.equal(events[0].exceptionType,'TypeError');
+  assert.equal(events[1].event,'provider.request.failed');
+  assert.equal(events[1].httpStatus,401);
+  assert.equal(events[1].code,'PROVIDER_AUTH');
+  const serialized = JSON.stringify(events);
+  for (const value of [...Object.values(env),'arbitrary exception','private response body','PRIVATE_QUERY_VALUE','https://'])
+    assert.ok(!serialized.includes(value));
+});

@@ -8,7 +8,7 @@ const srv=await server();
 const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH || undefined});
 const testToken=crypto.randomUUID();
 const edge=new Miniflare(convertV4MiniflareOptions({
-  modules:true, scriptPath:'worker/.wrangler/check/index.js',compatibilityDate:'2026-10-01',
+  modules:true, scriptPath:'worker/.wrangler/check/index.js',compatibilityDate:'2026-10-01',compatibilityFlags:['fetch_redirect_error'],
   bindings:{ APP_ACCESS_TOKEN:testToken,ALLOWED_ORIGIN:new URL(srv.url).origin },
   durableObjects:{GATE:{className:'MarketGate',useSQLite:true}}
 }));

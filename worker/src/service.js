@@ -28,8 +28,13 @@ async function diagnostics(api) {
     try {
       if (p === 'td') td.readQuote(await td.quoteBatch(api, [a]), a);
       else await fh.quote(api, a);
+      console.log({ event: 'provider.diagnostics', provider: p, configured, ok: true });
       return [p, { configured, ok: true }];
-    } catch (e) { return [p, { configured, ok: false, error: failure(e) }]; }
+    } catch (e) {
+      const error = failure(e);
+      console.warn({ event: 'provider.diagnostics', provider: p, configured, ok: false, code: error.code });
+      return [p, { configured, ok: false, error }];
+    }
   })));
 }
 
