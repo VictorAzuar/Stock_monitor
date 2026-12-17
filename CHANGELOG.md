@@ -1,5 +1,21 @@
 # Cambios
 
+## Orden por rentabilidad · 18 de diciembre de 2026
+
+- Tarjetas ordenadas por mayor subida de forma predeterminada, con opciones de mayor caída y orden manual persistente. El cálculo usa el porcentaje de la ventana temporal seleccionada, sin convertir divisas ni confundir datos ausentes con cero.
+- La clasificación completa consulta únicamente históricos de tarjetas fuera de pantalla de forma gradual y acepta esperas de cuota; no vuelve a pedir precios ni noticias por ordenar.
+
+## Caché de pestaña y avisos compactos · 18 de diciembre de 2026
+
+- Caché de precios y series opcional, con reutilización tras recargar la misma pestaña, TTL de frescura y conservación temporal de muestras anteriores cuando falla la actualización.
+- Cotización con mercado cerrado explícito: 15 minutos de reutilización. No se infiere cierre en cotizaciones sin ese dato.
+- Avisos de cuota y cobertura compactos, con detalle desplegable y marcas de datos anteriores.
+
+## Sesión recordada · 18 de diciembre de 2026
+
+- Opción de mantener la sesión durante 30 días con una cookie firmada, HttpOnly, Secure y Partitioned. No se persiste el token personal en JavaScript.
+- Restauración sin consumir créditos de proveedores, cierre de sesión y caducidad; la rotación del secreto personal invalida las cookies.
+
 ## Cursor y ahorro de créditos · 18 de diciembre de 2026
 
 - Valor y divisa destacados sobre la gráfica al desplazar el cursor, con fecha en una segunda línea.
@@ -27,4 +43,5 @@
 - Noticias y eventos con fuentes, entidades privadas, vínculos editables y aportaciones manuales.
 - Panel persistente, importación y exportación JSON y extracción privada de series CSV.
 - Pruebas financieras, de seguridad, integración local del Worker y navegación táctil.
+
 

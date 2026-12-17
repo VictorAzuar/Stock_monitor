@@ -15,6 +15,7 @@ export function workerOrigin(raw) {
   return u.origin;
 }
 export const endpointKey = key + '.origin';
+export const rememberKey = key + '.remember-origin';
 
 // Only user-authored state is persistent. Provider results stay in session memory.
 function db() {
@@ -51,3 +52,4 @@ export function csv(rows) {
     return '"' + guard + s.replaceAll('"','""') + '"';
   }).join(',')).join('\r\n');
 }
+

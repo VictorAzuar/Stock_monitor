@@ -113,6 +113,21 @@ try {
   },testToken),false);
   await page.reload();
   await page.getByText('Inicia tu sesión').waitFor();
+  // The remember option is explicit; the signed cookie is not readable by JS.
+  await act('settings','#connection');
+  await page.check('[name=remember]');
+  await login(testToken);
+  await page.waitForSelector('#diagnostics .error');
+  await close();
+  await page.reload();
+  await page.getByText('Sesión iniciada',{exact:true}).waitFor();
+  assert.ok(!await page.evaluate(() => document.cookie.includes('__Host-stock-session')));
+  assert.equal(await page.evaluate(token => JSON.stringify([localStorage,sessionStorage]).includes(token),testToken),false);
+  await act('settings','#top');
+  await act('logout','#modal');
+  await page.waitForFunction(() => !localStorage.getItem('tensorthal.stock.v1.remember-origin'));
+  await page.reload();
+  await page.getByText('Inicia tu sesión').waitFor();
   console.log('✓ Worker authentication, diagnostics, missing keys, session and cache isolation');
 
   // Populated dashboard with deterministic monthly data, not real provider calls.
@@ -128,7 +143,7 @@ try {
     if (req.method()==='OPTIONS') return route.fulfill({ status:204,headers });
     const asset=url.searchParams.get('asset');
     const data=path.endsWith('/diagnostics') ? { td:{configured:true,ok:true},fh:{configured:true,ok:true} }
-      : path.endsWith('/series') ? { asset,provider:'td',currency:'USD',interval:'30min',timeKind:'utc',retrievedAt:end,points:mockPoints }
+      : path.endsWith('/series') ? { asset,provider:'td',currency:'USD',interval:'30min',timeKind:'utc',retrievedAt:end,points:mockPoints.map((p,i)=>({...p,close:120+i*(asset==='XNAS:NVDA'?0.04:asset==='XNAS:AMD'?-0.04:0.01)})) }
       : path.endsWith('/quotes') ? url.searchParams.get('assets').split(',').map(asset => ({
           asset,provider:'td',currency:'USD',price:130,previousClose:128,time:end,open:true }))
       : path.endsWith('/news') ? [{ id:'test-'+asset,headline:'Titular de prueba',source:'Prueba',kind:'news',provider:'fh',publishedAt:end }]
@@ -140,6 +155,14 @@ try {
   await act('settings','#connection');
   await login(testToken);
   await page.waitForSelector('.card .plot canvas');
+  const customOrder=await page.locator('#board .card').evaluateAll(nodes=>nodes.map(n=>n.dataset.id));
+  await page.selectOption('[data-pref=sort]','gains');
+  await page.waitForFunction(()=>document.querySelector('#board .card')?.dataset.id==='XNAS:NVDA');
+  await page.waitForFunction(()=>!document.querySelector('#rank-status')?.textContent);
+  await page.selectOption('[data-pref=sort]','losses');
+  await page.waitForFunction(()=>document.querySelector('#board .card')?.dataset.id==='XNAS:AMD');
+  await page.selectOption('[data-pref=sort]','custom');
+  await page.waitForFunction(order=>JSON.stringify([...document.querySelectorAll('#board .card')].map(n=>n.dataset.id))===JSON.stringify(order),customOrder);
   await act('layout','#controls');
   await page.waitForSelector('#board.compact .card .scrub-layer');
   assert.equal(await page.locator('#board').evaluate(el => getComputedStyle(el).gridTemplateColumns.split(' ').length),2);
@@ -221,4 +244,5 @@ try {
 } finally {
   await edge.dispose(); await browser.close(); srv.close();
 }
+
 
