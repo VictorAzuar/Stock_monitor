@@ -29,6 +29,8 @@ try {
   const cdp=await page.context().newCDPSession(page);
   const manifest=await cdp.send('Page.getAppManifest');
   assert.equal(manifest.errors.length,0);
+  const { installabilityErrors }=await cdp.send('Page.getInstallabilityErrors');
+  assert.deepEqual(installabilityErrors,[]);
   for (const [w,h,n] of [[320,720,1],[360,800,1],[412,915,1],[640,1024,2],[740,360,3],[915,412,3],[1024,768,3],[1280,920,3],[1600,900,4]]) {
     await size(w,h);
     const dimensions=await page.evaluate(() => [document.documentElement.scrollWidth,
@@ -132,12 +134,16 @@ try {
   await page.waitForTimeout(150);
   const after=await range();
   assert.ok(after.to-after.from < before.to-before.from);
+  await touch('touchStart',[[230,180]]);
+  for(let i=1;i<=6;i++) { await touch('touchMove',[[230-i*15,180]]); await page.waitForTimeout(35); }
+  await touch('touchEnd',[]);
+  assert.notEqual((await range()).from,after.from);
   await size(844,390);
   assert.equal(await page.locator('#render-test .tv-lightweight-charts').evaluate(n=>n.clientWidth),844);
   await page.context().setOffline(true);
   await page.reload();
   await page.waitForSelector('.card');
-  console.log('✓ Touch crosshair, pinch, orientation, service worker offline shell');
+  console.log('✓ Touch crosshair, pinch, drag, orientation, installability and offline shell');
   assert.deepEqual(issues,[]);
 } finally {
   await edge.dispose(); await browser.close(); srv.close();

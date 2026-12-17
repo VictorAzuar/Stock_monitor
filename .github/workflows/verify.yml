@@ -1,0 +1,35 @@
+name: Verify Stock Monitor
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: stock-monitor-verification
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      WRANGLER_SEND_METRICS: 'false'
+      WRANGLER_HIDE_BANNER: 'true'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: npm ci
+      - run: npm --prefix worker ci
+      - run: npm run vendor && git diff --exit-code -- docs/vendor
+      - run: npm test
+      - run: npm run check:worker
+      - run: npx playwright install --with-deps --only-shell chromium
+      - run: npm run test:browser
