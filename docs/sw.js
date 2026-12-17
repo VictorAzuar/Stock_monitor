@@ -1,5 +1,5 @@
 const prefix = 'tensorthal-stock-shell-';
-const cacheName = prefix + '0.1.0-3';
+const cacheName = prefix + '0.1.0-4';
 const shell = [
   './', './index.html', './manifest.webmanifest', './css/styles.css',
   './assets/mark.svg', './assets/icon-192.png', './assets/icon-512.png', './assets/maskable.png',
@@ -24,4 +24,5 @@ self.addEventListener('fetch', e => {
     return await cache.match(req) || fetch(req);
   })());
 });
+
 

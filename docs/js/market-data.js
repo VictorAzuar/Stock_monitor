@@ -24,6 +24,7 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve,ms));
 
 export class Session {
   #token;
+  #cookie = false;
   #pending = new Map();
   #queue = [];
   #cache = new Map();
@@ -33,15 +34,39 @@ export class Session {
   #quotes = new Map();
   constructor(origin, token) {
     this.origin = workerOrigin(origin);
-    this.#token = token;
+    this.#token = token || '';
   }
   close() {
     this.#token = '';
+    this.#cookie = false;
     this.#controller.abort();
     this.#cache.clear();
     this.#quotes.clear();
     this.dropQueue();
   }
+  // The browser stores only an HttpOnly credential issued by the Worker.
+  async #sessionCall(path,method='GET',bearer=false) {
+    const response = await fetch(this.origin+'/v1/'+path,{
+      method, headers:bearer ? { Authorization:'Bearer '+this.#token } : {},
+      credentials:'include',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',
+      signal:AbortSignal.timeout(10000)
+    });
+    const data = await response.json();
+    if (!response.ok || data.schemaVersion !== 1 || data.data !== true)
+      throw problem(data.error || {code:'OFFLINE'});
+    return true;
+  }
+  async remember() {
+    await this.#sessionCall('session','POST',true);
+    await this.#sessionCall('session'); // Verify that this browser accepted the cookie.
+    this.#cookie = true;
+    this.#token = '';
+  }
+  async restore() {
+    await this.#sessionCall('session');
+    this.#cookie = true;
+  }
+  async forget() { await this.#sessionCall('logout','POST'); }
   dropQueue() {
     for (const q of this.#queue.splice(0)) {
       this.#pending.delete(q.url);
@@ -68,7 +93,7 @@ export class Session {
       if (this.#controller.signal.aborted || document.hidden) throw problem({ code:'ABORT' });
       try {
         const response = await fetch(url, {
-          headers:{ Authorization:'Bearer ' + this.#token }, credentials:'omit', cache:'no-store',
+          headers:this.#cookie ? {} : { Authorization:'Bearer ' + this.#token }, credentials:this.#cookie ? 'include' : 'omit', cache:'no-store',
           referrerPolicy:'no-referrer', redirect:'error',
           signal:AbortSignal.any([this.#controller.signal,AbortSignal.timeout(32000)])
         });
@@ -133,4 +158,5 @@ export class Session {
   metadata(asset) { return this.request('metadata',{ asset },0,3600); }
   diagnostics() { return this.request('diagnostics',{},-1); }
 }
+
 

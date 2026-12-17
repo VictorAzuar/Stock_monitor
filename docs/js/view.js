@@ -34,11 +34,11 @@ export function sidebar(d) {
 }
 
 export function header(d,connected,diag) {
-  const ready = connected && Object.values(diag || {}).every(x => x.ok);
+  const ready = connected && diag && Object.values(diag).every(x => x.ok);
   return `<div class="brand">${btn('menu','menu','Colecciones y herramientas','mobile')}
     <img alt="" src="./assets/mark.svg" width="36" height="36"><b>TensorThal</b><span>Stock Monitor</span>
     </div><div class="toolbox"><button class="status ${ready ? 'online' : ''}" data-act="settings">
-    <i></i>${ready ? 'Conectado' : connected ? 'Revisar proveedores' : 'Sin conectar'}</button>
+    <i></i>${ready ? 'Conectado' : connected ? (diag ? 'Revisar proveedores' : 'Sesión iniciada') : 'Sin conectar'}</button>
     ${btn('refresh','refresh','Actualizar') }
     ${btn('theme',d.prefs.theme === 'dark' ? 'theme' : 'moon','Cambiar tema')}
     ${btn('settings','settings','Configuración')}</div>`;
@@ -174,4 +174,5 @@ export function comparison(d,assets,records,hidden,connected) {
     <div class="issues">${[...issues].map(x => `<small>${esc(x)}</small>`).join('')}</div>`;
   return { html, rows, interval };
 }
+
 

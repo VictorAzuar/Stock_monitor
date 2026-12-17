@@ -1,6 +1,6 @@
 import { inMarket } from './config.js';
 import { current, instrument, addInstrument, createCollection, newDashboard, move, validate } from './dashboards.js';
-import { load, save, snapshot, download, csv, workerOrigin, endpointKey } from './storage.js';
+import { load, save, snapshot, download, csv, workerOrigin, endpointKey, rememberKey } from './storage.js';
 import { align, clip, isoDate, quality, seconds } from './analytics.js';
 import { Session, describe } from './market-data.js';
 import { collect, itemsFor } from './news.js';
@@ -238,12 +238,25 @@ async function connect(form,values) {
   form.elements.token.value='';
   const next = await candidate.diagnostics().catch(e => { candidate.close(); throw e; });
   if (!modal.open || !form.isConnected) { candidate.close(); return; }
+  let remembered = false;
+  if (values.remember === 'yes') {
+    try { await candidate.remember(); remembered = true; }
+    catch { /* Continue with the in-memory bearer if the cookie was blocked. */ }
+  } else {
+    try { if (localStorage.getItem(rememberKey) === candidate.origin) await candidate.forget(); } catch { /* Local marker is removed below. */ }
+  }
+  if (!modal.open || !form.isConnected) { candidate.close(); return; }
   session?.close();
   session = candidate; origin = candidate.origin; diag = next;
-  try { localStorage.setItem(endpointKey,origin); } catch { /* Session still works. */ }
+  try {
+    localStorage.setItem(endpointKey,origin);
+    if (remembered) localStorage.setItem(rememberKey,origin);
+    else localStorage.removeItem(rememberKey);
+  } catch { /* Session still works. */ }
   modal.close(); render();
-  if (Object.values(diag).every(x => x.ok)) toast('Twelve Data y Finnhub verificados.');
-  else dialogs.settings(d,origin,true,diag);
+  if (values.remember === 'yes' && !remembered) toast('El navegador no pudo recordar la sesión. Puedes seguir usando el monitor.');
+  else if (Object.values(diag).every(x => x.ok)) toast(remembered ? 'Sesión recordada durante 30 días.' : 'Twelve Data y Finnhub verificados.');
+  if (!Object.values(diag).every(x => x.ok)) dialogs.settings(d,origin,true,diag);
 }
 function include(row,entity) {
   addInstrument(d,row,entity);
@@ -301,8 +314,14 @@ async function click(act,id) {
       if (checks) checks.insertAdjacentHTML('beforeend','<small>Verificación completada.</small>');
       return;
     }
-    case 'logout':
-      session.close(); session=null; diag=null; remote=[]; selected=null; modal.close(); render(); return;
+    case 'logout': {
+      const currentSession = session;
+      try { localStorage.removeItem(rememberKey); } catch { /* Attempt cookie removal regardless. */ }
+      currentSession.close(); session=null; diag=null; remote=[]; selected=null; modal.close(); render();
+      try { await currentSession.forget(); }
+      catch { toast('Sesión cerrada localmente. No se pudo borrar la cookie del Worker.'); }
+      return;
+    }
     case 'refresh':
       if (!session) return dialogs.settings(d,origin,false);
       refresh(); return toast('Actualizando activos visibles…');
@@ -467,5 +486,20 @@ window.addEventListener('pagehide',e => {
   if (!e.persisted) session?.close();
 });
 render();
+async function restoreSession() {
+  let candidate;
+  try {
+    if (!origin || localStorage.getItem(rememberKey) !== origin) return;
+    candidate = new Session(origin);
+    await candidate.restore();
+    if (session || modal.open) { candidate.close(); return; }
+    session = candidate; diag = null; render();
+  } catch (e) {
+    candidate?.close();
+    if (e.code === 'AUTH') try { localStorage.removeItem(rememberKey); } catch { /* Storage unavailable. */ }
+  }
+}
+restoreSession();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => toast('Instalación sin conexión no disponible.'));
+
 

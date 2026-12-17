@@ -31,6 +31,34 @@ test('fail closed without token, reject mismatches, restrict CORS separately',as
   assert.match(res.headers.get('Cache-Control'),/no-store/);
   assert.equal((await handle(request(headers,'POST'),env,ok)).status,405);
 });
+test('remembered session uses signed, HttpOnly cookie without exposing personal token',async () => {
+  const requestAt = (path,headers={},method='GET') => new Request('https://example.org/v1/'+path,{headers,method});
+  const auth={Origin:origin,Authorization:'Bearer '+env.APP_ACCESS_TOKEN};
+  let ran=0;
+  const run=async () => { ran++; return {data:true}; };
+  const login=await handle(requestAt('session',auth,'POST'),env,run);
+  assert.equal(login.status,200);
+  assert.equal(login.headers.get('Access-Control-Allow-Credentials'),'true');
+  const cookie=login.headers.get('Set-Cookie');
+  for (const attr of ['Secure','HttpOnly','SameSite=None','Partitioned','Max-Age=2592000','Path=/']) assert.ok(cookie.includes(attr));
+  assert.ok(!cookie.includes(env.APP_ACCESS_TOKEN));
+  const saved=cookie.split(';')[0];
+  const browser={Origin:origin,Cookie:saved};
+  assert.equal((await handle(requestAt('session',browser),env,run)).status,200);
+  assert.equal(ran,0,'restoring session must not use a provider or the application budget');
+  assert.equal((await handle(requestAt('diagnostics',browser),env,run)).status,200);
+  assert.equal(ran,1);
+  assert.equal((await handle(requestAt('diagnostics',{Cookie:saved}),env,run)).status,401);
+  assert.equal((await handle(requestAt('diagnostics',{...browser,Origin:'https://other.invalid'}),env,run)).status,403);
+  assert.equal((await handle(requestAt('session',{...browser,Authorization:'Bearer invalid'},'POST'),env,run)).status,401);
+  assert.equal((await handle(requestAt('session',{...browser,Cookie:saved.slice(0,-1)+(saved.endsWith('0')?'1':'0')}),env,run)).status,401);
+  assert.equal((await handle(requestAt('session',browser),{...env,APP_ACCESS_TOKEN:randomUUID()},run)).status,401);
+  const logout=await handle(requestAt('logout',browser,'POST'),env,run);
+  assert.equal(logout.status,200);
+  assert.match(logout.headers.get('Set-Cookie'),/Max-Age=0.*HttpOnly.*Partitioned/);
+  assert.equal((await handle(requestAt('session',{Origin:origin}),env,run)).status,401);
+  assert.equal((await handle(requestAt('logout',{Origin:'https://other.invalid'},'POST'),env,run)).status,403);
+});
 test('reject arbitrary URLs, parameter smuggling, cross-MIC batches and unsupported feeds',() => {
   for (const path of ['proxy?url=x','quotes?assets=XNAS:AAPL,XETR:NVD','quotes?assets=XNAS:AAPL&token=x',
     'series?asset=XNAS:AAPL&window=all','search?q=X&q=Y','news?asset=XETR:NVD','fx?pair=abc&window=1y'])
@@ -191,4 +219,5 @@ test('structured provider logs expose status and retry metadata but never secret
   for (const value of [...Object.values(env),'arbitrary exception','private response body','PRIVATE_QUERY_VALUE','https://'])
     assert.ok(!serialized.includes(value));
 });
+
 

@@ -3,13 +3,13 @@
 ## Flujo y límites de confianza
 
 1. GitHub Pages entrega la interfaz de `docs/`. No ejecuta lógica privada ni recibe claves financieras. El servicio de instalación almacena únicamente una lista cerrada de recursos de la aplicación en su propio ámbito.
-2. El cliente conserva el token personal en una propiedad privada de la sesión. En cada solicitud envía `Authorization: Bearer` por HTTPS al origen verificado por formato y elegido por el usuario. Rechaza redirecciones y URL con usuario, contraseña, parámetros o rutas. La URL debe corresponder al subdominio de producción del Worker del propietario. Comprueba el nombre de la cuenta al pegarla.
+2. El cliente conserva el token personal en memoria y lo envía por HTTPS mediante `Authorization: Bearer`. Al elegir recordar sesión, el Worker emite una cookie de 30 días firmada por HMAC-SHA-256, con Secure, HttpOnly, SameSite=None y Partitioned; no contiene el token personal. La cookie se acepta solo con el origen permitido. El cliente conserva únicamente el origen recordado y comprueba la sesión sin consumir créditos de proveedor. Rechaza redirecciones y URL con usuario, contraseña, parámetros o rutas. La URL debe corresponder al subdominio de producción del Worker del propietario. Comprueba el nombre de la cuenta al pegarla.
 3. El Worker comprueba método, origen, token, operación y parámetros. El preflight de CORS no consume datos. La comparación del token recorre dos resúmenes SHA-256 de longitud fija. Las respuestas HTTP son privadas y llevan `no-store`. No se imprimen cabeceras, credenciales ni cuerpos de error externos.
 4. Un Durable Object SQLite llamado `MarketGate` centraliza contadores de uso para la cuenta personal. Las operaciones de lectura y escritura de contadores son síncronas. La caché y las promesas compartidas permanecen en la memoria del objeto. Una expulsión de memoria pierde la caché pero conserva los contadores.
 5. Cada adaptador usa una lista fija de dominios y rutas HTTPS. Twelve Data recibe su cabecera `Authorization` con el esquema `apikey`. Finnhub recibe `X-Finnhub-Token`. Se desactivan las redirecciones y se seleccionan campos concretos para la respuesta.
 6. La PWA alinea y transforma las muestras localmente. Datos, metadatos de calidad y procedencia se pueden exportar por acción explícita. Los registros de proveedores no se escriben en la base de datos del Worker ni en la persistencia automática del móvil.
 
-El origen de Pages abarca también otros proyectos publicados en el mismo dominio. El token sigue siendo obligatorio. Protege la cuenta GitHub, los permisos de escritura y el código de todos los proyectos que compartan ese origen. El almacenamiento local del navegador no es una caja fuerte. El despliegue no proporciona usuarios múltiples ni sesiones revocables por dispositivo.
+El origen de Pages abarca también otros proyectos publicados en el mismo dominio. La autenticación sigue siendo obligatoria, por token o cookie. Otros proyectos del mismo origen podrían realizar peticiones autenticadas mientras la cookie sea válida. Protege la cuenta GitHub, los permisos de escritura y el código de todos los proyectos que compartan ese origen. El almacenamiento local del navegador no es una caja fuerte. El despliegue no proporciona usuarios múltiples ni revocación individual en servidor: cerrar sesión elimina la cookie del navegador si hay conexión, y cambiar el token personal invalida todas las cookies emitidas.
 
 ## API de lectura
 
@@ -76,4 +76,5 @@ El adaptador `collect` admite otras fuentes que devuelvan estos registros. Para 
 ## Referencias
 
 [Twelve Data, mercado](https://twelvedata.com/docs/market-data/time-series) · [Cotizaciones](https://twelvedata.com/docs/market-data/quote) · [Consultas por lotes](https://support.twelvedata.com/en/articles/5203360-batch-api-requests) · [Finnhub](https://finnhub.io/docs/api) · [Durable Objects](https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/) · [Lightweight Charts](https://tradingview.github.io/lightweight-charts/docs)
+
 

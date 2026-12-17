@@ -113,6 +113,21 @@ try {
   },testToken),false);
   await page.reload();
   await page.getByText('Inicia tu sesión').waitFor();
+  // The remember option is explicit; the signed cookie is not readable by JS.
+  await act('settings','#connection');
+  await page.check('[name=remember]');
+  await login(testToken);
+  await page.waitForSelector('#diagnostics .error');
+  await close();
+  await page.reload();
+  await page.getByText('Sesión iniciada',{exact:true}).waitFor();
+  assert.ok(!await page.evaluate(() => document.cookie.includes('__Host-stock-session')));
+  assert.equal(await page.evaluate(token => JSON.stringify([localStorage,sessionStorage]).includes(token),testToken),false);
+  await act('settings','#top');
+  await act('logout','#modal');
+  await page.waitForFunction(() => !localStorage.getItem('tensorthal.stock.v1.remember-origin'));
+  await page.reload();
+  await page.getByText('Inicia tu sesión').waitFor();
   console.log('✓ Worker authentication, diagnostics, missing keys, session and cache isolation');
 
   // Populated dashboard with deterministic monthly data, not real provider calls.
@@ -221,4 +236,5 @@ try {
 } finally {
   await edge.dispose(); await browser.close(); srv.close();
 }
+
 

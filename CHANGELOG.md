@@ -1,5 +1,10 @@
 # Cambios
 
+## Sesión recordada · 18 de diciembre de 2026
+
+- Opción de mantener la sesión durante 30 días con una cookie firmada, HttpOnly, Secure y Partitioned. No se persiste el token personal en JavaScript.
+- Restauración sin consumir créditos de proveedores, cierre de sesión y caducidad; la rotación del secreto personal invalida las cookies.
+
 ## Cursor y ahorro de créditos · 18 de diciembre de 2026
 
 - Valor y divisa destacados sobre la gráfica al desplazar el cursor, con fecha en una segunda línea.
@@ -27,4 +32,5 @@
 - Noticias y eventos con fuentes, entidades privadas, vínculos editables y aportaciones manuales.
 - Panel persistente, importación y exportación JSON y extracción privada de series CSV.
 - Pruebas financieras, de seguridad, integración local del Worker y navegación táctil.
+
 
