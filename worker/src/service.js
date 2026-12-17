@@ -3,22 +3,32 @@ import * as td from './providers/twelve.js';
 import * as fh from './providers/finnhub.js';
 
 async function quotes(api, assets) {
-  let batch, issue;
-  try { batch = await td.quoteBatch(api, assets); }
-  catch (e) { issue = e; }
-  return Promise.all(assets.map(async a => {
-    try {
-      if (issue) throw issue;
-      return td.readQuote(batch, a);
-    } catch (e) {
-      const error = failure(e);
-      if (us(a.mic) && !['INSTRUMENT_MISMATCH','NO_COVERAGE'].includes(error.code)) {
-        try { return { ...await fh.quote(api, a), warning: error }; }
-        catch (other) { return { asset: a.id, error, fallbackError: failure(other) }; }
-      }
-      return { asset: a.id, error };
-    }
+  // Save Twelve Data credits for historical series. Finnhub is preferred
+  // only for US symbols without an exchange ambiguity; foreign quotes
+  // remain on Twelve Data and are never substituted by a US listing.
+  const results = new Map(), fallback = [];
+  await Promise.all(assets.map(async a => {
+    if (!us(a.mic)) { fallback.push(a); return; }
+    try { results.set(a.id, await fh.quote(api,a)); }
+    catch (e) { fallback.push(a); results.set(a.id,{ asset:a.id,error:failure(e) }); }
   }));
+  if (fallback.length) {
+    let batch, issue;
+    try { batch = await td.quoteBatch(api,fallback); }
+    catch (e) { issue = e; }
+    for (const a of fallback) {
+      const first = results.get(a.id)?.error;
+      try {
+        if (issue) throw issue;
+        const row = td.readQuote(batch,a);
+        results.set(a.id,first ? { ...row, warning:first } : row);
+      } catch (e) {
+        const error = failure(e);
+        results.set(a.id,{ asset:a.id,error, ...(first ? { fallbackError:first } : {}) });
+      }
+    }
+  }
+  return assets.map(a => results.get(a.id));
 }
 
 async function diagnostics(api) {
@@ -57,3 +67,4 @@ export async function serve(api, args) {
     default: throw new Fault('ROUTE',404);
   }
 }
+

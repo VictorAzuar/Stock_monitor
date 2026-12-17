@@ -112,7 +112,7 @@ export function quoteView(q) {
   return `<div class="row price"><b>${num(q.price)} <small>${esc(q.currency)}</small></b>
     <div class="${sign(diff)}">${num(diff,true)} · ${pct(change(q.previousClose,q.price))}<small>vs. cierre anterior</small></div></div>
     <div class="quote-meta">${state} · ${quality(q)}<br>${providers[q.provider]} · ${timeLabel(q.time)}</div>
-    ${q.warning ? `<small class="error">${esc(describe(q.warning))} · alternativa de Finnhub</small>` : ''}`;
+    ${q.warning ? `<small class="error">${esc(describe(q.warning))} · alternativa de ${esc(providers[q.provider])}</small>` : ''}`;
 }
 export function priceView(d,a,r,connected,full) {
   if (!connected) return { html:`<div class="pending"><b>—</b><span>${icon('lock')}Sin datos</span></div>` };
@@ -174,3 +174,4 @@ export function comparison(d,assets,records,hidden,connected) {
     <div class="issues">${[...issues].map(x => `<small>${esc(x)}</small>`).join('')}</div>`;
   return { html, rows, interval };
 }
+

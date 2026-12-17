@@ -118,13 +118,36 @@ test('uses last_quote_at, preserves previous close and handles a closed market',
   assert.equal(q.time,1631818800);
   assert.equal(q.previousClose,149.09);
 });
-test('a failed US quote can use Finnhub, with its provider and the original error',async () => {
-  const gateway = new Gateway(env,storage(),async url => new URL(url).hostname === 'api.twelvedata.com'
-    ? new Response('',{ status:403 }) : Response.json({ c:148.85001,pc:149.09,t:1631772000 }));
+test('US quotes use Finnhub without consuming Twelve Data credits',async () => {
+  const calls = [];
+  const gateway = new Gateway(env,storage(),async url => {
+    calls.push(new URL(url).hostname);
+    return Response.json({ c:148.85001,pc:149.09,t:1631772000 });
+  });
   const [record]=await serve(gateway,parsePath('quotes?assets=XNAS:AAPL'));
   assert.equal(record.provider,'fh');
-  assert.equal(record.warning.code,'PLAN_OR_PERMISSION');
+  assert.equal(record.warning,undefined);
   assert.equal(record.open,null);
+  assert.deepEqual(calls,['finnhub.io']);
+});
+test('failed Finnhub quote uses Twelve Data and labels the original error',async () => {
+  const gateway = new Gateway(env,storage(),async url => new URL(url).hostname === 'finnhub.io'
+    ? new Response('',{ status:403 }) : Response.json({ symbol:'AAPL',mic_code:'XNAS',close:150,
+      currency:'USD',timestamp:1631772000,is_market_open:false }));
+  const [record]=await serve(gateway,parsePath('quotes?assets=XNAS:AAPL'));
+  assert.equal(record.provider,'td');
+  assert.equal(record.warning.code,'PLAN_OR_PERMISSION');
+  assert.equal(record.open,false);
+});
+test('upstream rate limit cools down other uncached requests without another call',async () => {
+  let calls=0;
+  const gateway=new Gateway(env,storage(),async () => {
+    calls++;
+    return new Response('',{status:429,headers:{'Retry-After':'30'}});
+  });
+  await assert.rejects(gateway.get('td','quote',{symbol:'AAPL'},60),{code:'RATE_LIMIT'});
+  await assert.rejects(gateway.get('td','quote',{symbol:'NVDA'},60),{code:'RATE_LIMIT'});
+  assert.equal(calls,1);
 });
 test('transient errors use bounded retries and keep the original quota weight',async () => {
   let n=0;
@@ -168,3 +191,4 @@ test('structured provider logs expose status and retry metadata but never secret
   for (const value of [...Object.values(env),'arbitrary exception','private response body','PRIVATE_QUERY_VALUE','https://'])
     assert.ok(!serialized.includes(value));
 });
+

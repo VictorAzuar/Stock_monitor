@@ -29,10 +29,10 @@ El catálogo es una lista de instrumentos para solicitar a los proveedores. Cada
 
 | Proveedor | Uso en el monitor | Límites de referencia comprobados el 17 de diciembre de 2026 |
 | --- | --- | --- |
-| [Twelve Data](https://twelvedata.com/pricing) | Históricos, búsqueda, cotizaciones, mercado y divisas | Basic anuncia 8 créditos por minuto y 800 al día. Una consulta múltiple de precio consume por símbolo. |
-| [Finnhub](https://finnhub.io/pricing) | Noticias, resultados y cotización alternativa de EE. UU. | Free anuncia 60 llamadas por minuto para uso personal. La cobertura gratuita es principalmente estadounidense. |
+| [Twelve Data](https://twelvedata.com/pricing) | Históricos, búsqueda, cotizaciones no estadounidenses y divisas | Basic anuncia 8 créditos por minuto y 800 al día. Una consulta múltiple de precio consume por símbolo. |
+| [Finnhub](https://finnhub.io/pricing) | Cotizaciones de EE. UU., noticias y resultados | Free anuncia 60 llamadas por minuto para uso personal. La cobertura gratuita es principalmente estadounidense. |
 
-Con ocho instrumentos, la carga de todo el histórico y todas las cotizaciones puede necesitar varios minutos. La comprobación de conexión usa una cotización de Apple por proveedor si falta en caché. Los límites de la aplicación se aplican incluso con un plan superior. Empieza con una colección pequeña y la actualización manual.
+Con ocho instrumentos estadounidenses, el histórico consume hasta ocho créditos de Twelve Data y la cotización se solicita a Finnhub primero. El diagnóstico, los históricos adicionales y las cotizaciones no estadounidenses pueden necesitar esperar al siguiente minuto. Finnhub no informa del estado abierto/cerrado; el monitor lo etiqueta como desconocido. La comprobación de conexión usa una cotización de Apple por proveedor si falta en caché. Los límites de la aplicación se aplican incluso con un plan superior. Empieza con una colección pequeña y la actualización manual.
 
 Consulta las condiciones de [Twelve Data](https://twelvedata.com/terms) y [Finnhub](https://finnhub.io/terms-of-service) y los derechos de cada bolsa. Twelve Data describe Basic como uso interno **non-display** en su tabla. Verifica los derechos de visualización para tu caso antes de mostrar los datos. Mantén el token privado. Una suscripción personal no concede automáticamente derechos de redistribución, integración comercial, archivo histórico ni entrenamiento de modelos.
 
@@ -43,3 +43,4 @@ El frontend no requiere compilación. `docs/vendor` incluye la versión fijada d
 La comprobación de desarrollo usa Node 24, las dependencias bloqueadas de raíz y de `worker/` y Chromium. `npm test` cubre cálculos y contratos. `npm run check:worker` genera el paquete local mediante Wrangler. `npm run test:browser` verifica el frontend bajo `/Stock_monitor/` y ejecuta ese paquete en workerd, sin claves de proveedores. Estas tareas son para mantenimiento. El despliegue móvil se realiza íntegramente en los paneles web.
 
 Cuando cambies el frontend, actualiza el identificador de caché y el inventario de archivos de `docs/sw.js`. El script `npm run vendor` copia el módulo de gráficas y su licencia desde la versión bloqueada.
+
