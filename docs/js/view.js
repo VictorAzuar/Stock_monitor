@@ -54,8 +54,9 @@ export function controls(d,count) {
     <div class="segments" role="group" aria-label="Ventana temporal">${Object.entries(windows).map(([k,v]) =>
       `<button data-act="window" data-id="${k}" aria-pressed="${p.window === k}">${v}</button>`).join('')}</div></div>
     <div class="row subline"><span>${count} ${count === 1 ? 'activo' : 'activos'} · ${p.window === '24h' ? 'Últimas 24 h' : p.window === 'session' ? 'Última sesión' : windows[p.window]} · ${['24h','session'].includes(p.window) ? '5 min' : p.window === '5d' ? '15 min' : p.window === '1m' ? '30 min' : 'diario'}</span>
-      <div class="row view-tools">${p.mode === 'cards' ? `<button class="layout-toggle" data-act="layout" aria-pressed="${p.layout === 'compact'}" title="Cambiar densidad de tarjetas">${icon('grid')}${p.layout === 'compact' ? 'Compacta' : 'Normal'}</button>` : ''}
-      <button data-act="settings">${icon('refresh')}${p.refresh ? 'Cada ' + p.refresh + ' min' : 'Manual'}</button></div></div>`;
+      <div class="row view-tools">${p.mode === 'cards' ? `<select class="sort-control" data-pref="sort" aria-label="Orden de tarjetas">${options({gains:'Mayor subida',losses:'Mayor caída',custom:'Orden manual'},p.sort)}</select>` : ''}
+      ${p.mode === 'cards' ? `<button class="layout-toggle" data-act="layout" aria-pressed="${p.layout === 'compact'}" title="Cambiar densidad de tarjetas">${icon('grid')}${p.layout === 'compact' ? 'Compacta' : 'Normal'}</button>` : ''}
+      <button data-act="settings">${icon('refresh')}${p.refresh ? 'Cada ' + p.refresh + ' min' : 'Manual'}</button></div><small id="rank-status" class="rank-status"></small></div>`;
 }
 export function notice(connected,origin,diag) {
   if (!connected) return `<div class="notice"><div class="symbol">${icon('connect')}</div>

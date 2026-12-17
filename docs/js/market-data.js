@@ -148,7 +148,11 @@ export class Session {
     const url = this.origin + '/v1/' + path + '?' + new URLSearchParams(params);
     const cached = this.#entry(url);
     if (cached?.until > Date.now()) return Promise.resolve(cached.result);
-    if (this.#pending.has(url)) return this.#pending.get(url);
+    if (this.#pending.has(url)) {
+      const queued=this.#queue.find(job=>job.url===url);
+      if (queued) queued.priority=Math.min(queued.priority,priority);
+      return this.#pending.get(url);
+    }
     const work = new Promise((resolve,reject) => {
       this.#queue.push({ url, priority, ttl, resolve, reject });
       queueMicrotask(() => this.resume());
@@ -188,10 +192,10 @@ export class Session {
     }
     return new Promise((resolve,reject) => this.#batches.get(asset.mic).push({ id:asset.id,resolve,reject }));
   }
-  series(asset,window) {
+  series(asset,window,priority=0) {
     // Both 5-minute views request the same underlying history.
     const canonical = window === 'session' ? '24h' : window;
-    return this.request('series',{ asset,window:canonical },0,['3m','6m','1y','5y'].includes(window) ? 900 : 240);
+    return this.request('series',{ asset,window:canonical },priority,['3m','6m','1y','5y'].includes(window) ? 900 : 240);
   }
   fx(pair,window) { return this.request('fx',{ pair,window:window === 'session' ? '24h' : window },1,['3m','6m','1y','5y'].includes(window) ? 900 : 240); }
   search(q) { return this.request('search',{ q },0,3600); }

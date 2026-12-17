@@ -1,5 +1,10 @@
 # Cambios
 
+## Orden por rentabilidad · 18 de diciembre de 2026
+
+- Tarjetas ordenadas por mayor subida de forma predeterminada, con opciones de mayor caída y orden manual persistente. El cálculo usa el porcentaje de la ventana temporal seleccionada, sin convertir divisas ni confundir datos ausentes con cero.
+- La clasificación completa consulta únicamente históricos de tarjetas fuera de pantalla de forma gradual y acepta esperas de cuota; no vuelve a pedir precios ni noticias por ordenar.
+
 ## Caché de pestaña y avisos compactos · 18 de diciembre de 2026
 
 - Caché de precios y series opcional, con reutilización tras recargar la misma pestaña, TTL de frescura y conservación temporal de muestras anteriores cuando falla la actualización.

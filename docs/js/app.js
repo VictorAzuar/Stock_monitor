@@ -1,7 +1,7 @@
 import { inMarket } from './config.js';
 import { current, instrument, addInstrument, createCollection, newDashboard, move, validate } from './dashboards.js';
 import { load, save, snapshot, download, csv, workerOrigin, endpointKey, rememberKey } from './storage.js';
-import { align, clip, isoDate, quality, seconds } from './analytics.js';
+import { align, clip, isoDate, quality, seconds, rankAssets } from './analytics.js';
 import { Session, describe } from './market-data.js';
 import { tabCacheEnabled, setTabCachePreference, TabMarketCache } from './market-cache.js';
 import { collect, itemsFor } from './news.js';
@@ -14,6 +14,7 @@ const { modal, show } = dialogs;
 const board = $('#board');
 let d, origin = '', session = null, diag = null, epoch = 0, auto, toastTimer, frame;
 let assets = [], observer, remote = [], selected, compareChart, expanded;
+let rankFrame=0, rankScan=null, rankTouch=new Set();
 const hidden = new Set(), more = new Set(), records = new Map(), cards = new Map(), visible = new Set();
 const retries = new Map();
 
@@ -49,6 +50,7 @@ function persist() {
 function invalidate() {
   epoch++;
   cancelAnimationFrame(frame);
+  cancelAnimationFrame(rankFrame); rankFrame=0; rankScan=null; rankTouch.clear();
   for (const id of retries.values()) clearTimeout(id);
   retries.clear();
   records.clear();
@@ -84,7 +86,7 @@ function render() {
         const id = entry.target.dataset.id;
         if (!entry.isIntersecting) { visible.delete(id); continue; }
         visible.add(id);
-        if (!records.has(id)) fetchCard(instrument(d,id));
+        if (!records.has(id) || records.get(id).rankOnly) fetchCard(instrument(d,id));
       }
     },{ rootMargin:'50px 0px' });
     for (const a of assets) {
@@ -97,6 +99,8 @@ function render() {
       paint(a);
       observer.observe(node);
     }
+    scheduleOrder();
+    startRankScan();
   } else {
     plotComparison();
     assets.filter(a => !hidden.has(a.id)).forEach(a => fetchCard(a));
@@ -113,7 +117,86 @@ function refresh() {
   for (const a of assets) {
     if (d.prefs.mode === 'cards' ? visible.has(a.id) || a.id === expanded : !hidden.has(a.id)) fetchCard(a);
   }
+  startRankScan();
   resetTimer();
+}
+
+const rankedMode=()=>d.prefs.mode==='cards' && d.prefs.sort!=='custom';
+function scheduleOrder() {
+  if (d.prefs.mode!=='cards' || rankFrame || rankTouch.size) return;
+  rankFrame=requestAnimationFrame(()=>{
+    rankFrame=0;
+    if (rankTouch.size || d.prefs.mode!=='cards') return;
+    const ranked=rankAssets(assets,records,d.prefs.window,d.prefs.sort);
+    // Move existing card nodes only; charts, feeds and custom collection order stay intact.
+    ranked.forEach(({asset},index)=>{
+      const node=cards.get(asset.id);
+      if (node && board.children[index]!==node) board.insertBefore(node,board.children[index]||null);
+    });
+    const status=$('#rank-status');
+    if (status) {
+      const known=ranked.filter(x=>Number.isFinite(x.trend)).length;
+      status.textContent=rankedMode() && session && known<ranked.length ? 'Orden parcial · '+known+'/'+ranked.length+' con datos' : '';
+    }
+  });
+}
+board.addEventListener('pointerdown',e=>rankTouch.add(e.pointerId),true);
+function endRankTouch(e) {
+  rankTouch.delete(e.pointerId);
+  if (!rankTouch.size) scheduleOrder();
+}
+window.addEventListener('pointerup',endRankTouch,true);
+window.addEventListener('pointercancel',endRankTouch,true);
+
+// Ranking the whole collection requires all historical series, not quotes or
+// feeds from offscreen cards. Fetch at most one background history at a time
+// and stop at the provider's daily limit; visible cards retain priority.
+function startRankScan() {
+  if (!rankedMode() || !session || document.hidden || rankScan) return;
+  const job={epoch,api:session}; rankScan=job;
+  const active=()=>rankScan===job && epoch===job.epoch && rankedMode() && !document.hidden;
+  (async()=>{
+    for (const a of assets) {
+      if (!active()) return;
+      for (let attempt=0;attempt<4;attempt++) {
+        if (!active()) return;
+        const old=records.get(a.id);
+        const cached=job.api.peekSeries(a.id,d.prefs.window);
+        if (cached) {
+          if (!old?.series || (!cached.stale && old.seriesStale)) {
+            const record=old || {rankOnly:true};
+            Object.assign(record,{series:cached.result,seriesStale:cached.stale,seriesError:undefined});
+            records.set(a.id,record);
+            paint(a,'price');
+          }
+          if (!cached.stale) break;
+        }
+        try {
+          const series=await job.api.series(a.id,d.prefs.window,2);
+          if (!active()) return;
+          const record=records.get(a.id);
+          // The visible card may have joined the same pending request. Mutate
+          // its current record rather than replacing it mid-fetch.
+          const target=record || {rankOnly:true};
+          const changed=target.series!==series || target.seriesStale || target.seriesError;
+          Object.assign(target,{series,seriesStale:false,seriesError:undefined});
+          records.set(a.id,target);
+          if (changed) paint(a,'price');
+          break;
+        } catch (error) {
+          if (!active()) return;
+          const record=records.get(a.id);
+          const target=record || {rankOnly:true};
+          Object.assign(target,{seriesError:error,seriesStale:!!target.series});
+          records.set(a.id,target);
+          paint(a,'price');
+          if (error.code==='DAILY_LIMIT') return;
+          if (error.code!=='RATE_LIMIT' || attempt===3) break;
+          await new Promise(resolve=>setTimeout(resolve,Math.max(1,error.retryAfter||1)*1000+600));
+        }
+      }
+    }
+  })().finally(()=>{if(rankScan===job){rankScan=null;scheduleOrder();}});
 }
 
 function paintPrice(node,a,r,full=false) {
@@ -140,6 +223,7 @@ function paint(a,part='all') {
   if (!node) return;
   const r = records.get(a.id);
   if (part !== 'feed') {
+    scheduleOrder();
     paintPrice(node,a,r);
     if (expanded === a.id && modal.open && modal.dataset.kind === 'expanded') paintPrice(modal,a,r,true);
   }
@@ -166,7 +250,7 @@ function expand(a) {
     <div class="body"></div><p class="hint">${session ? 'Pellizca para ampliar. Mantén pulsado para consultar una muestra.' : 'Conecta el Worker para consultar el histórico.'}</p>
     ${session ? '' : action('settings','Conectar','','primary')}`,'full','expanded');
   paintPrice(modal,a,records.get(a.id),true);
-  if (!records.has(a.id)) fetchCard(a);
+  if (!records.has(a.id) || records.get(a.id).rankOnly) fetchCard(a);
 }
 function retry(a,error,attempt) {
   if (error?.code !== 'RATE_LIMIT' || attempt >= 3 || retries.has(a.id)) return;
@@ -175,6 +259,7 @@ function retry(a,error,attempt) {
     retries.delete(a.id);
     if (document.hidden) return;
     if (d.prefs.mode === 'cards' ? visible.has(a.id) || a.id === expanded : !hidden.has(a.id)) fetchCard(a,attempt+1);
+    else if (rankedMode()) startRankScan();
     else records.delete(a.id);
   },wait));
 }
@@ -186,7 +271,7 @@ function fetchCard(a,attempt=0) {
   const showCard = p.mode === 'cards';
   const previous = records.get(a.id);
   const retrying = attempt > 0 && !!previous;
-  const record = { ...previous, busy:true };
+  const record = { ...previous, busy:true, rankOnly:false };
   if (!record.series) {
     const cached=api.peekSeries(a.id,p.window);
     if (cached) { record.series=cached.result; record.seriesStale=cached.stale; }
@@ -355,6 +440,7 @@ async function click(act,id) {
     case 'down': {
       const top = modal.scrollTop;
       move(d,id,act === 'up' ? -1 : 1);
+      d.prefs.sort='custom';
       saveRender(false); dialogs.manage(d); modal.scrollTop=top; return;
     }
     case 'add':
@@ -382,7 +468,7 @@ async function click(act,id) {
     case 'open-feed':
       expanded=a.id;
       show(a.ticker + ' · Noticias y eventos',`<div class="feed-content">${feed(d,a,records.get(a.id),true,!!session,true)}</div>`,'','feed');
-      if (!records.has(a.id)) fetchCard(a);
+      if (!records.has(a.id) || records.get(a.id).rankOnly) fetchCard(a);
       return;
     case 'expand': return expand(a);
     case 'fit': return compareChart?.timeScale().fitContent();
@@ -492,9 +578,17 @@ document.addEventListener('change',async e => {
   const pref=t.dataset.pref;
   if (!pref) return;
   d.prefs[pref]=pref === 'sma' ? Math.min(50,Math.max(2,Math.round(+t.value))) : pref === 'refresh' ? +t.value : t.value;
+  if (pref === 'sort') {
+    if (!['gains','losses','custom'].includes(d.prefs.sort)) d.prefs.sort='gains';
+    persist();
+    if (d.prefs.sort==='custom') rankScan=null;
+    scheduleOrder(); startRankScan();
+    return;
+  }
   if (pref === 'refresh') {
     resetTimer(); persist();
     $('#controls').innerHTML = controls(d,assets.length);
+    scheduleOrder();
   }
   else saveRender();
 });

@@ -37,6 +37,22 @@ export function clip(points, window, timezone, now = seconds()) {
   return { points:subset, session:null };
 }
 
+// Rank by the same local-currency percentage shown in each card. Missing or
+// single-sample series do not represent a zero return; ties keep custom order.
+export function rankAssets(assets,records,window,order='gains',now=seconds()) {
+  const values=assets.map((asset,index)=>{
+    const {points}=clip(records.get(asset.id)?.series?.points || [],window,asset.timezone,now);
+    return {asset,index,trend:points.length>1 ? change(points[0].close,points.at(-1).close) : null};
+  });
+  if (order==='custom') return values;
+  return values.sort((a,b)=>{
+    const knownA=Number.isFinite(a.trend),knownB=Number.isFinite(b.trend);
+    if (knownA!==knownB) return knownA?-1:1;
+    if (!knownA) return a.index-b.index;
+    return (order==='losses' ? a.trend-b.trend : b.trend-a.trend) || a.index-b.index;
+  });
+}
+
 export function normalized(points) {
   const rows = points.filter(p => valid(p.close));
   return rows.map(p => ({ time:p.time, value:change(rows[0].close,p.close) }));
@@ -100,3 +116,4 @@ export function quality(q, now = seconds()) {
   if (age > 900) return q.open ? 'Retrasado' : 'Antigüedad > 15 min';
   return 'Reciente';
 }
+

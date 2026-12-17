@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { normalized, delta, smooth, align, clip, change, quality, convert, startOf } from '../docs/js/analytics.js';
+import { normalized, delta, smooth, align, clip, change, quality, convert, startOf, rankAssets } from '../docs/js/analytics.js';
 import { newDashboard, validate, current, createCollection, move, instrument, sources } from '../docs/js/dashboards.js';
 import { save,load,workerOrigin,csv } from '../docs/js/storage.js';
 import { dedupe } from '../docs/js/news.js';
@@ -89,4 +89,31 @@ test('compact preference is persisted and older dashboards retain normal layout'
   assert.equal(validate(d).prefs.layout,'normal');
   d.prefs.layout='compact';
   assert.equal(validate(d).prefs.layout,'compact');
+});
+
+
+test('rank gains and losses by selected window, no-data last, ties stable and custom intact',()=>{
+  const now=stamp('2026-12-17T18:00:00Z');
+  const assets=['loss','win','missing','tie','flat','short'].map(id=>({id,timezone:'UTC'}));
+  const series=(a,b)=>({series:{points:[{time:now-120,close:a},{time:now,close:b}]}});
+  const records=new Map([
+    ['loss',series(10,8)],['win',series(10,13)],['tie',series(20,26)],['flat',series(10,10)],
+    ['short',{series:{points:[{time:now,close:12}]}}]
+  ]);
+  const ids=order=>rankAssets(assets,records,'24h',order,now).map(x=>x.asset.id);
+  assert.deepEqual(ids('gains'),['win','tie','flat','loss','missing','short']);
+  assert.deepEqual(ids('losses'),['loss','flat','win','tie','missing','short']);
+  assert.deepEqual(ids('custom'),assets.map(x=>x.id));
+  const r={series:{points:[{time:now-2*86400,close:20},{time:now-3600,close:10},{time:now,close:12}]}};
+  records.set('win',r);
+  assert.equal(rankAssets(assets,records,'5d','gains',now).find(x=>x.asset.id==='win').trend,-40);
+  assert.ok(Math.abs(rankAssets(assets,records,'24h','gains',now).find(x=>x.asset.id==='win').trend-20)<1e-10);
+});
+test('new and previously saved dashboards default to descending performance and keep custom preference',()=>{
+  const d=newDashboard();
+  assert.equal(d.prefs.sort,'gains');
+  delete d.prefs.sort;
+  assert.equal(validate(d).prefs.sort,'gains');
+  d.prefs.sort='custom';
+  assert.equal(validate(d).prefs.sort,'custom');
 });
