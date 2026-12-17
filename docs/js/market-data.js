@@ -30,6 +30,7 @@ export class Session {
   #active = 0;
   #controller = new AbortController();
   #batches = new Map();
+  #quotes = new Map();
   constructor(origin, token) {
     this.origin = workerOrigin(origin);
     this.#token = token;
@@ -38,6 +39,7 @@ export class Session {
     this.#token = '';
     this.#controller.abort();
     this.#cache.clear();
+    this.#quotes.clear();
     this.dropQueue();
   }
   dropQueue() {
@@ -95,6 +97,8 @@ export class Session {
     return work;
   }
   quote(asset) {
+    const cached = this.#quotes.get(asset.id);
+    if (cached?.until > Date.now()) return Promise.resolve(cached.result);
     if (!this.#batches.has(asset.mic)) {
       this.#batches.set(asset.mic, []);
       queueMicrotask(() => {
@@ -107,7 +111,11 @@ export class Session {
             for (const job of group) {
               const row = rows.find(x => x.asset === job.id);
               if (!row || row.error) job.reject(problem({ ...(row?.error || { code:'NO_QUOTE' }), fallbackError:row?.fallbackError }));
-              else job.resolve(row);
+              else {
+                this.#quotes.set(job.id,{ result:row, until:Date.now()+45000 });
+                if (this.#quotes.size > 128) this.#quotes.delete(this.#quotes.keys().next().value);
+                job.resolve(row);
+              }
             }
           }).catch(e => group.forEach(job => job.reject(e)));
         }
@@ -115,9 +123,14 @@ export class Session {
     }
     return new Promise((resolve,reject) => this.#batches.get(asset.mic).push({ id:asset.id,resolve,reject }));
   }
-  series(asset,window) { return this.request('series',{ asset,window },0,240); }
-  fx(pair,window) { return this.request('fx',{ pair,window },1,240); }
+  series(asset,window) {
+    // Both 5-minute views request the same underlying history.
+    const canonical = window === 'session' ? '24h' : window;
+    return this.request('series',{ asset,window:canonical },0,['3m','6m','1y','5y'].includes(window) ? 900 : 240);
+  }
+  fx(pair,window) { return this.request('fx',{ pair,window:window === 'session' ? '24h' : window },1,['3m','6m','1y','5y'].includes(window) ? 900 : 240); }
   search(q) { return this.request('search',{ q },0,3600); }
   metadata(asset) { return this.request('metadata',{ asset },0,3600); }
   diagnostics() { return this.request('diagnostics',{},-1); }
 }
+

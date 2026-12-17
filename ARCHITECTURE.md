@@ -27,7 +27,7 @@ Todas las rutas se atienden mediante `GET` autenticado. La respuesta incluye `sc
 | `/v1/headlines` | Ninguno | Titulares generales para búsqueda literal de nombres sin cobertura directa. |
 | `/v1/events` | `asset` | Calendario de resultados de los próximos 30 días. |
 
-`asset` es `MIC:TICKER`. Se usa el MIC operativo XNAS para los segmentos Nasdaq XNGS, XNMS y XNCM. Se verifica el símbolo y MIC de la respuesta de Twelve Data antes de usarla. La cotización alternativa de Finnhub se limita a valores de EE. UU. con símbolo compatible. Se avisa del fallo original y se omite si existe conflicto explícito de instrumento. Las noticias y resultados se vinculan al emisor. Una cotización extranjera puede compartir noticias con una cotización de EE. UU. sin compartir su precio.
+`asset` es `MIC:TICKER`. Se usa el MIC operativo XNAS para los segmentos Nasdaq XNGS, XNMS y XNCM. Se verifica el símbolo y MIC de la respuesta de Twelve Data antes de usarla. Las cotizaciones de EE. UU. con símbolo compatible se consultan primero en Finnhub para liberar créditos de históricos de Twelve Data. Si falla, se consulta Twelve Data y se indica el fallo original. No se sustituye una cotización extranjera por una estadounidense. Las noticias y resultados se vinculan al emisor. Una cotización extranjera puede compartir noticias con una cotización de EE. UU. sin compartir su precio.
 
 ## Carga y calidad
 
@@ -35,7 +35,7 @@ Todas las rutas se atienden mediante `GET` autenticado. La respuesta incluye `sc
 - La actualización automática se pausa cuando el documento deja de estar visible. Las solicitudes ya iniciadas pueden terminar. Al regresar se reanuda la cola y se respetan las cachés. El botón manual tampoco salta la caché.
 - El Worker limita el uso autenticado a 160 operaciones por minuto. Cuenta 8 créditos por minuto y 800 por día UTC para Twelve Data y 60 solicitudes por minuto con una ráfaga máxima de 25 por segundo para Finnhub. Las cotizaciones agrupadas consumen un crédito de Twelve Data por instrumento. Las llamadas desde otros programas ajenos al monitor también pueden agotar los límites del proveedor.
 - En la memoria del Worker, los precios duran 60 segundos, las series intradía 240 segundos, las diarias y noticias 15 minutos, los metadatos una hora y los resultados seis horas. La caché de sesión del navegador también puede reutilizar la última respuesta. El diagnóstico respeta los 60 segundos de cotización.
-- Se reintentan hasta dos veces errores transitorios de proveedor con espera exponencial y variación aleatoria. Ante un 429 se comunica el plazo de espera. Las tarjetas activas pueden volver a solicitar los datos hasta tres veces. Si la cuota diaria se agota, se espera al reinicio o a una nueva consulta del usuario.
+- Se reintentan hasta dos veces errores transitorios de proveedor con espera exponencial y variación aleatoria. Ante un 429 externo se comunica el plazo de espera y se suspenden temporalmente nuevas llamadas a ese proveedor, sin bloquear los aciertos de caché. Las tarjetas activas pueden reintentar hasta tres veces las partes afectadas, conservando los resultados exitosos. Si la cuota diaria se agota, se espera al reinicio o a una nueva consulta del usuario.
 - Las horas internas se expresan en segundos Unix. Las etiquetas usan la zona local del dispositivo. En precios se utiliza `last_quote_at` cuando existe. Si únicamente existe la apertura de la vela, se etiqueta. El estado abierto o cerrado procede de `is_market_open`. La ausencia de este campo aparece como desconocida.
 - La antigüedad es una heurística. Con mercado abierto y hora de muestra disponible, más de 15 minutos indica retraso y más de una hora indica dato obsoleto. Pasados cuatro días se avisa también con el mercado cerrado. Una marca reciente no garantiza derechos de datos en tiempo real.
 
@@ -76,3 +76,4 @@ El adaptador `collect` admite otras fuentes que devuelvan estos registros. Para 
 ## Referencias
 
 [Twelve Data, mercado](https://twelvedata.com/docs/market-data/time-series) · [Cotizaciones](https://twelvedata.com/docs/market-data/quote) · [Consultas por lotes](https://support.twelvedata.com/en/articles/5203360-batch-api-requests) · [Finnhub](https://finnhub.io/docs/api) · [Durable Objects](https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/) · [Lightweight Charts](https://tradingview.github.io/lightweight-charts/docs)
+

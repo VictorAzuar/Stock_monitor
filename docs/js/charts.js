@@ -4,7 +4,7 @@ import { steps } from './analytics.js';
 const charts = new Map();
 export function dispose(container) {
   for (const [node, chart] of charts) {
-    if (!node.isConnected || container.contains(node)) { node.querySelector('.scrub-layer')?.remove(); chart.remove(); charts.delete(node); }
+    if (!node.isConnected || container.contains(node)) { node.querySelector('.scrub-layer')?.remove(); node.querySelector('.plot-readout')?.remove(); chart.remove(); charts.delete(node); }
   }
 }
 
@@ -72,16 +72,38 @@ export function draw(node, rows, { interactive=false, scrub=false, compact=false
       lineWidth:1,axisLabelVisible:false });
     series.push([s,row.label,new Map(row.points.filter(p => Number.isFinite(p.value)).map(p => [p.time,p.value]))]);
   }
-  if (onCursor) chart.subscribeCrosshairMove(param => {
+  // Keep the selected price prominent inside the plot, away from the finger.
+  const readout = document.createElement('div');
+  readout.className = 'plot-readout' + (compact ? ' compact-readout' : '');
+  readout.hidden = true;
+  readout.setAttribute('aria-hidden','true');
+  const readoutPrice = document.createElement('strong');
+  const readoutDate = document.createElement('small');
+  readout.append(readoutPrice,readoutDate);
+  if (!percent && (interactive || scrub)) node.append(readout);
+  const showReadout = (t,value,x) => {
+    if (!readout.isConnected || !Number.isFinite(value)) return;
+    readoutPrice.textContent = cursorValue(value,false,currency);
+    readoutDate.textContent = cursorDate(t,daily);
+    readout.hidden = false;
+    const half = readout.offsetWidth / 2;
+    const width = chart.timeScale().width();
+    readout.style.left = Math.max(half,Math.min(width-half,x)) + 'px';
+  };
+  if (onCursor || readout.isConnected) chart.subscribeCrosshairMove(param => {
     const parts = [];
     if (param.time) {
       parts.push(cursorDate(param.time,daily));
       for (const [s,label] of series) {
         const value = param.seriesData.get(s)?.value;
-        if (Number.isFinite(value)) parts.push(label + ' ' + cursorValue(value,percent,currency));
+        if (Number.isFinite(value)) {
+          parts.push(label + ' ' + cursorValue(value,percent,currency));
+          if (series.length === 1) showReadout(param.time,value,param.point?.x ?? chart.timeScale().timeToCoordinate(param.time) ?? 0);
+        }
       }
     }
-    onCursor(parts.join('  ·  '));
+    if (!param.time && !scrub) readout.hidden = true;
+    onCursor?.(parts.join('  ·  '));
   });
   chart.timeScale().fitContent();
   if (scrub && series.length) {
@@ -99,6 +121,7 @@ export function draw(node, rows, { interactive=false, scrub=false, compact=false
       const value = values.get(t);
       if (!Number.isFinite(value)) return;
       chart.setCrosshairPosition(value,t,s);
+      showReadout(t,value,chart.timeScale().timeToCoordinate(t) ?? x);
       onCursor?.(cursorDate(t,daily) + ' · ' + label + ' ' + cursorValue(value,percent,currency));
     };
     layer.addEventListener('pointerdown', e => { layer.setPointerCapture(e.pointerId); select(e); });
@@ -106,3 +129,4 @@ export function draw(node, rows, { interactive=false, scrub=false, compact=false
   }
   return chart;
 }
+

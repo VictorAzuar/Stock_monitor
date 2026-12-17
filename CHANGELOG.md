@@ -1,5 +1,12 @@
 # Cambios
 
+## Cursor y ahorro de créditos · 18 de diciembre de 2026
+
+- Valor y divisa destacados sobre la gráfica al desplazar el cursor, con fecha en una segunda línea.
+- Finnhub sirve las cotizaciones estadounidenses y Twelve Data los históricos y cotizaciones restantes; alternativa identificada cuando falla Finnhub.
+- Caché por instrumento de las cotizaciones, reutilización de las dos vistas de 5 minutos, TTL coherente para históricos diarios y reintentos parciales.
+- Pausa por proveedor ante un 429 externo, sin aumentar límites de cuota.
+
 ## Mejoras de visualización · 17 de diciembre de 2026
 
 - Ejes de precio y tiempo en todas las gráficas, etiquetas adaptadas al ancho y a la escala temporal, y cursor táctil con valor y fecha de cada muestra.
@@ -20,3 +27,4 @@
 - Noticias y eventos con fuentes, entidades privadas, vínculos editables y aportaciones manuales.
 - Panel persistente, importación y exportación JSON y extracción privada de series CSV.
 - Pruebas financieras, de seguridad, integración local del Worker y navegación táctil.
+

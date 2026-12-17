@@ -173,7 +173,7 @@ function retry(a,error,attempt) {
   retries.set(a.id,setTimeout(() => {
     retries.delete(a.id);
     if (document.hidden) return;
-    if (d.prefs.mode === 'cards' ? visible.has(a.id) : !hidden.has(a.id)) fetchCard(a,attempt+1);
+    if (d.prefs.mode === 'cards' ? visible.has(a.id) || a.id === expanded : !hidden.has(a.id)) fetchCard(a,attempt+1);
     else records.delete(a.id);
   },wait));
 }
@@ -183,39 +183,53 @@ function fetchCard(a,attempt=0) {
   if (!api || !a || document.hidden || records.get(a.id)?.busy) return;
   const p = { ...d.prefs };
   const showCard = p.mode === 'cards';
-  const record = { busy:true, loadingFeed:showCard };
+  const previous = records.get(a.id);
+  const retrying = attempt > 0 && !!previous;
+  const record = { ...previous, busy:true };
   records.set(a.id,record);
+  const limited = error => error?.code === 'RATE_LIMIT';
+  const needHistory = !retrying || limited(record.seriesError) || limited(record.fxError);
+  const needQuote = showCard && (!retrying || limited(record.quoteError) || limited(record.quoteError?.fallbackError));
+  const needFeed = showCard && (!retrying || record.feed?.issues?.some(limited));
+  record.loadingFeed = needFeed;
   const active = () => epoch === run && records.get(a.id) === record;
   function failed(key,error) {
     if (!active()) return;
     record[key] = error;
-    retry(a,error,attempt);
   }
-  const history = api.series(a.id,p.window).then(async s => {
+  const history = needHistory ? api.series(a.id,p.window).then(async s => {
     if (!active()) return;
     record.series = s;
+    delete record.seriesError;
     if (showCard || p.currency === 'local') return;
     const unit = s.currency || a.currency;
     record.factor = ['GBX','GBp'].includes(unit) ? 0.01 : 1;
     const base = record.factor === 0.01 ? 'GBP' : unit;
     if (base === p.currency) return;
     record.pair = base + '/' + p.currency;
-    try { record.fx = await api.fx(record.pair,p.window); }
+    try { record.fx = await api.fx(record.pair,p.window); delete record.fxError; }
     catch (e) { failed('fxError',e); }
-  }).catch(e => failed('seriesError',e)).finally(() => { if (active()) paint(a,'price'); });
+  }).catch(e => failed('seriesError',e)).finally(() => { if (active()) paint(a,'price'); }) : Promise.resolve();
   const tasks = [history];
-  if (showCard) {
-    tasks.push(api.quote(a).then(q => { record.quote=q; }).catch(e => failed('quoteError',e))
+  if (needQuote) {
+    tasks.push(api.quote(a).then(q => { record.quote=q; delete record.quoteError; }).catch(e => failed('quoteError',e))
       .finally(() => { if (active()) paint(a,'price'); }));
+  }
+  if (needFeed) {
     tasks.push(collect(api,d,a).then(data => {
       record.feed = data;
-      if (active()) for (const issue of data.issues) retry(a,issue,attempt);
     }).catch(e => { record.feed = { entries:[],issues:[e] }; }).finally(() => {
       record.loadingFeed=false;
       if (active()) paint(a,'feed');
     }));
   }
-  Promise.allSettled(tasks).then(() => { record.busy=false; });
+  Promise.allSettled(tasks).then(() => {
+    record.busy=false;
+    if (!active()) return;
+    const limits = [record.seriesError,record.fxError,record.quoteError,record.quoteError?.fallbackError,
+      ...(record.feed?.issues || [])].filter(limited);
+    if (limits.length) retry(a,limits.reduce((a,b) => (a.retryAfter || 0) >= (b.retryAfter || 0) ? a : b),attempt);
+  });
 }
 async function connect(form,values) {
   let candidate;
@@ -454,3 +468,4 @@ window.addEventListener('pagehide',e => {
 });
 render();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => toast('Instalación sin conexión no disponible.'));
+

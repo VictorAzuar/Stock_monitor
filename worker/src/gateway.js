@@ -22,6 +22,7 @@ export function checkBody(body, provider) {
 
 export class Gateway {
   cache = new Cache();
+  cooldowns = new Map();
   // Do not store Workers' native fetch directly: calling it as a Gateway method
   // would supply the wrong receiver and throw "Illegal invocation" in workerd.
   constructor(env, kv, network = (...args) => globalThis.fetch(...args)) {
@@ -48,6 +49,8 @@ export class Gateway {
         const log = () => ({ provider: p, endpoint, attempt: attempt + 1,
           phase, httpStatus, durationMs: Date.now() - started });
         try {
+          const until = this.cooldowns.get(p) || 0;
+          if (until > now()) throw new Fault('RATE_LIMIT',429,p,until-now());
           this.budget.take(p, weight);
           phase = 'fetch';
           const response = await this.network(url.href, {
@@ -71,6 +74,9 @@ export class Gateway {
         } catch (e) {
           // Unexpected budget/storage errors must remain internal, not become network retries.
           const error = e instanceof Fault ? e : phase === 'budget' ? new Fault('INTERNAL', 500, p) : new Fault('NETWORK', 502, p);
+          if (error.code === 'RATE_LIMIT' && phase !== 'budget') {
+            this.cooldowns.set(p,Math.max(this.cooldowns.get(p) || 0,now() + Math.max(1,error.retryAfter)));
+          }
           // 429 retries are scheduled on the client after Retry-After, never in a tight loop.
           const retrying = attempt < 2 && ['NETWORK','UPSTREAM'].includes(error.code);
           // Log only controlled fields. Never include URLs, queries, headers, keys,
@@ -90,3 +96,4 @@ export class Gateway {
     });
   }
 }
+

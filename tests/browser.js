@@ -205,6 +205,9 @@ try {
   assert.equal(chartOptions.timeScale.visible,true);
   await touch('touchStart',[[30,150]]);
   await page.waitForFunction(() => /NVDA.*USD/.test(document.getElementById('render-test').dataset.cursor));
+  await page.waitForSelector('#render-test .plot-readout:not([hidden])');
+  assert.match(await page.locator('#render-test .plot-readout strong').textContent(),/USD/);
+  assert.match(await page.locator('#render-test .plot-readout small').textContent(),/2026/);
   const cursorBefore=await page.locator('#render-test').getAttribute('data-cursor');
   await touch('touchMove',[[95,150]]);
   await page.waitForFunction(before => document.getElementById('render-test').dataset.cursor !== before,cursorBefore);
@@ -218,3 +221,4 @@ try {
 } finally {
   await edge.dispose(); await browser.close(); srv.close();
 }
+
