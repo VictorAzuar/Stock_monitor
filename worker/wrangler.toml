@@ -1,0 +1,19 @@
+name = "stock-monitor-api"
+main = "src/index.js"
+compatibility_date = "2026-10-01"
+workers_dev = true
+preview_urls = false
+
+[vars]
+ALLOWED_ORIGIN = "https://victorazuar.github.io"
+
+[observability]
+enabled = false
+
+[[durable_objects.bindings]]
+name = "GATE"
+class_name = "MarketGate"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["MarketGate"]

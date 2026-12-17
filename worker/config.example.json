@@ -1,0 +1,9 @@
+{
+  "workerName": "stock-monitor-api",
+  "productionBranch": "main",
+  "rootDirectory": "worker",
+  "buildCommand": "",
+  "deployCommand": "npx wrangler deploy",
+  "runtimeSecretNames": ["TWELVE_DATA_API_KEY", "FINNHUB_API_KEY", "APP_ACCESS_TOKEN"],
+  "publicVariables": { "ALLOWED_ORIGIN": "https://victorazuar.github.io" }
+}

@@ -1,0 +1,83 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { normalized, delta, smooth, align, clip, change, quality, convert, startOf } from '../docs/js/analytics.js';
+import { newDashboard, validate, current, createCollection, move, instrument, sources } from '../docs/js/dashboards.js';
+import { save,load,workerOrigin,csv } from '../docs/js/storage.js';
+import { dedupe } from '../docs/js/news.js';
+import { inMarket } from '../docs/js/config.js';
+
+const rows = [100,125,100,150].map((close,i) => ({ time:300*i, close }));
+const stamp = date => Date.parse(date)/1000;
+
+test('normalization starts at the first positive finite observation',() => {
+  const values = normalized([{ time:-300,close:null },{ time:-1,close:0 },...rows]);
+  assert.deepEqual(values.map(x => x.value),[0,25,0,50]);
+  assert.deepEqual(normalized([]),[]);
+  assert.equal(change(0,20),null);
+});
+test('delta uses the previous observation, SMA has no partial warm-up',() => {
+  const changes = delta(rows,300);
+  assert.deepEqual(changes.map(x => Math.round(x.value)),[25,-20,50]);
+  assert.deepEqual(smooth(changes,2).map(x => Math.round(x.value*10)),[25,150]);
+});
+test('gaps, invalid observations and overnight breaks never become zero changes',() => {
+  assert.deepEqual(delta([rows[0],rows[2]],300),[]);
+  assert.deepEqual(delta([rows[0],{ time:300,close:null },rows[2]],300),[]);
+  const values=delta([...rows.slice(0,2),{ time:900,close:10 },{ time:1200,close:15 }],300);
+  assert.deepEqual(smooth(values,2),[]);
+});
+test('aligned timestamps retain separate observations and real zero returns',() => {
+  const result = align([{points:normalized(rows.slice(0,2))},{points:normalized(rows.slice(1,3))}]);
+  assert.deepEqual(result[0].points,[{ time:0,value:0 },{ time:300,value:25 },{ time:600 }]);
+  assert.deepEqual(result[1].points.slice(0,2),[{ time:0 },{ time:300,value:0 }]);
+});
+test('historical FX is matched by time without forward filling',() => {
+  assert.deepEqual(convert(rows,[{ time:300,close:.8 },{ time:900,close:0 }]),[{ time:300,close:100 }]);
+});
+test('24 hours, weekend, last session and exchange date across UTC midnight',() => {
+  const times = ['2026-01-08T19:00Z','2026-01-09T15:00Z','2026-01-09T20:00Z'];
+  const points = times.map((x,i) => ({ time:stamp(x),close:i+1 }));
+  const zone = 'America/New_York';
+  assert.equal(clip(points,'24h',zone,stamp('2026-01-09T15:30Z')).points.length,2);
+  assert.equal(clip(points,'session',zone,stamp('2026-01-09T15:30Z')).points.length,1);
+  assert.equal(clip(points,'24h',zone,stamp('2026-01-11T19:00Z')).session,'2026-01-09');
+  assert.equal(clip(points,'24h',zone,stamp('2026-01-12T19:00Z')).points.length,2);
+  assert.equal(clip(points,'24h','Asia/Tokyo',stamp('2026-01-12T21:00Z')).session,'2026-01-10');
+  assert.equal(clip(points,'5d',zone,stamp('2026-02-01T00:00Z')).points.length,0);
+  assert.equal(startOf('1m',stamp('2024-03-31')),stamp('2024-02-29'));
+  assert.equal(quality({ time:100, open:true },3801),'Obsoleto');
+});
+test('dashboard persistence, copy, reorder, shared entities, filters and foreign settings',() => {
+  const d=newDashboard();
+  createCollection(d,'Mi colección',true);
+  move(d,'XNAS:AMD',-1);
+  const local=new Map();
+  const store={ setItem:(k,v) => local.set(k,v),getItem:k => local.get(k) };
+  save(d,store);
+  const restored=load(store);
+  assert.equal(current(restored).assets[0],'XNAS:AMD');
+  assert.equal(restored.collections[0].assets[0],'XNAS:NVDA');
+  const a=instrument(restored,'XETR:NVD');
+  assert.equal(a.entity,instrument(restored,'XNAS:NVDA').entity);
+  assert.ok(inMarket(a,'DE') && inMarket(a,'EU') && !inMarket(a,'US'));
+  assert.ok(sources(restored,a).includes('anthropic'));
+  assert.equal(validate({ ...d,origin:'https://invalid.example' }).origin,undefined);
+  assert.throws(() => validate({ ...d,schemaVersion:9 }));
+  current(d).assets.push('not-listed');
+  assert.throws(() => validate(d));
+});
+test('strict Worker origin validation and safe CSV export',() => {
+  assert.equal(workerOrigin('https://stock-monitor-api.example.workers.dev/'),'https://stock-monitor-api.example.workers.dev');
+  for (const url of ['http://stock-monitor-api.test.workers.dev','https://evil.example','https://stock-monitor-api.test.workers.dev/?key','https://u@stock-monitor-api.test.workers.dev']) assert.throws(() => workerOrigin(url));
+  assert.equal(csv([['=x',1]]),`"'=x","1"`);
+});
+test('same canonical article keeps both source records',() => {
+  const result=dedupe([{ id:'1',url:'https://example.org/a?utm_source=x' },{ id:'2',url:'https://example.org/a' }]);
+  assert.equal(result.length,1);
+  assert.equal(result[0].origins.length,2);
+});
+
+test('non-equivalent daily deltas are not plotted as comparable observations',() => {
+  const values=align([{ points:[{ time:200,previous:100,value:1 }] },{ points:[{ time:200,previous:50,value:2 }] }]);
+  assert.deepEqual(values.map(x => x.points),[[{ time:200 }],[{ time:200 }]]);
+});

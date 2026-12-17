@@ -1,0 +1,128 @@
+import { action, btn, esc, options, sidebar } from './view.js';
+import { current, instrument, sources } from './dashboards.js';
+import { providers, refreshOptions } from './config.js';
+import { describe } from './market-data.js';
+import { badge, icon } from './icons.js';
+
+export const modal = document.querySelector('#modal');
+export function show(title, content, cls='', kind='') {
+  modal.className = cls;
+  modal.dataset.kind = kind;
+  modal.innerHTML = `<div class="row modal-head"><h2 id="modal-title">${esc(title)}</h2>${btn('close','close','Cerrar')}</div>
+    <div class="modal-body">${content}<p role="alert" class="error" id="form-error"></p></div>`;
+  if (!modal.open) modal.showModal();
+  modal.scrollTop = 0;
+}
+const submit = label => `<button type="submit" class="primary">${esc(label)}</button>`;
+const entities = d => Object.fromEntries([...d.entities].sort((a,b) => a.name.localeCompare(b.name)).map(e => [e.id,e.name]));
+export function diagnostics(data) {
+  return Object.entries(data || {}).map(([p,v]) =>
+    `<div class="checkrow"><strong>${providers[p]}</strong><span class="${v.ok ? 'gain' : 'error'}">${v.ok ? 'Conexión verificada' : esc(describe(v.error))}</span></div>`).join('');
+}
+export function settings(d,origin,connected,diag) {
+  show('Configuración',`<form id="login" autocomplete="off">
+    <h3>Conexión al Worker</h3>
+    <label>URL del Worker<input type="url" required name="origin" value="${esc(origin)}" placeholder="https://stock-monitor-api.…workers.dev"
+      spellcheck="false" autocapitalize="off" autocomplete="off"></label>
+    <label>Token de acceso<input type="password" name="token" autocomplete="off" required minlength="32" maxlength="256" placeholder="Token personal de esta sesión"></label>
+    <p class="hint">Usa solo tu dominio de Cloudflare. El token se borra al salir o recargar. Las claves de los proveedores se introducen únicamente en Cloudflare.</p>
+    ${submit(connected ? 'Volver a conectar' : 'Conectar y verificar')}
+    </form>
+    <div class="checks" id="diagnostics">${diagnostics(diag)}</div>
+    ${connected ? `<div class="actions">${action('diagnose','Verificar','refresh') }${action('logout','Cerrar sesión','','danger')}</div>` : ''}
+    <div class="section"><h3>Preferencias</h3><label>Actualización con el panel visible
+    <select data-pref="refresh">${options(Object.fromEntries(refreshOptions.map(n => [n,n ? 'Cada ' + n + ' minutos' : 'Solo manual'])),d.prefs.refresh)}</select></label>
+    <p class="hint">Cada consulta puede consumir créditos. El Worker aplica caché y límites por proveedor.</p>
+    <div class="actions">${action('transfer','Datos del panel','data') }
+    <a class="button" href="https://github.com/VictorAzuar/Stock_monitor/blob/main/DEPLOYMENT.md" rel="noopener noreferrer" target="_blank">Guía de conexión ${icon('arrow')}</a></div>
+    </div>`,'','settings');
+}
+export function collectionMenu(d) { show('Mi panel',sidebar(d),'drawer'); }
+export function manage(d) {
+  const c = current(d);
+  show('Gestionar colección',`<form id="rename"><label>Nombre<input name="name" value="${esc(c.name)}" required maxlength="64"></label>
+    ${submit('Guardar nombre')}</form><div class="section stack">
+    ${action('duplicate','Duplicar colección','folder') }
+    ${action('create','Crear colección','add')}
+    ${d.collections.length > 1 ? action('remove-group','Eliminar colección','','danger') : ''}</div>
+    <div class="section"><h3>Orden de tarjetas</h3>${c.assets.map((id,i) => {
+      const a = instrument(d,id);
+      return `<div class="order">${badge(a)}<span>${esc(a.ticker)} · ${esc(a.exchange)}</span>
+        ${i ? btn('up','down','Subir ' + a.ticker,'up',id) : ''}
+        ${i < c.assets.length-1 ? btn('down','down','Bajar ' + a.ticker,'',id) : ''}</div>`;
+    }).join('') || '<p>La colección está vacía.</p>'}</div>`);
+}
+export function collectionForm(d,copy) {
+  show(copy ? 'Duplicar colección' : 'Crear colección',`<form id="${copy ? 'copy' : 'create'}">
+    <label>Nombre<input required autofocus maxlength="64" name="name" value="${copy ? esc((current(d).name + ' · copia').slice(0,64)) : ''}"></label>
+    ${submit('Crear colección')}</form>`);
+}
+export function searchForm(connected) {
+  show('Añadir activo',`<form id="search"><label>Empresa o ticker<input name="q" type="search" autofocus placeholder="Buscar por nombre o símbolo" maxlength="60"></label>
+    ${connected ? submit('Buscar también en Twelve Data') : '<p class="hint">Catálogo local. Conecta el Worker para ampliar la búsqueda.</p>'}</form>
+    <div class="results" id="results"></div>`,'','search');
+}
+export function searchResults(d,query,remote) {
+  const q = query.trim().toLocaleLowerCase();
+  const local = d.instruments.filter(a => [a.name,a.ticker,a.exchange,a.mic].some(t => t.toLocaleLowerCase().includes(q)));
+  const merged = [...new Map([...remote,...local].map(a => [a.id,a])).values()];
+  return merged.map(a => {
+    const included = current(d).assets.includes(a.id);
+    return `<button class="result" type="button" data-act="include" data-id="${esc(a.id)}" ${included ? 'disabled' : ''}>
+      ${badge(a)}<span><b>${esc(a.ticker)} · ${esc(a.name)}</b><small>${esc(a.exchange)} · ${esc(a.mic)} · ${esc(a.currency)} · ${esc(a.type)}</small></span>
+      ${icon(included ? 'check' : 'add')}</button>`;
+  }).join('') || '<p class="hint">Sin coincidencias.</p>';
+}
+export function entityForm(d,a) {
+  show('Identificar emisor',`<form id="issuer"><p>${esc(a.name)} · ${esc(a.id)}</p>
+    <label>Vincular a una entidad<select name="entity">${options({ '':'Crear entidad con el nombre del activo', ...entities(d) },'')}</select></label>
+    <p class="hint">Selecciona la empresa existente si se trata de otra cotización del mismo emisor.</p>${submit('Añadir a la colección')}</form>`);
+}
+function checklist(d,except,selected) {
+  return `<div class="checklist">${Object.entries(entities(d)).filter(([id]) => id !== except).map(([id,name]) =>
+    `<label><input type="checkbox" name="entity" value="${esc(id)}" ${selected.includes(id) ? 'checked' : ''}>${esc(name)}</label>`).join('')}</div>`;
+}
+export function relations(d,to) {
+  show('Entidades y vínculos',`<form id="new-entity">
+    <label>Nueva entidad informativa<input name="name" required maxlength="120" placeholder="Nombre"></label>
+    ${submit('Añadir entidad')}</form>
+    <form class="section" id="relations"><label>Entidad que recibe la información<select id="target" name="target">${options(entities(d),to)}</select></label>
+    <h3>Incluir información de</h3>${checklist(d,to,d.relations.filter(r => r.to === to).map(r => r.from))}
+    <p class="hint">Los vínculos son manuales y se aplican a sus instrumentos salvo las excepciones configuradas en cada tarjeta.</p>
+    ${submit('Guardar vínculos')}</form>`);
+}
+export function assetForm(d,a,connected) {
+  show(a.ticker + ' · ' + a.name,`<div class="row"><small>${esc(a.mic)} · ${esc(a.currency)} · ${esc(a.timezone)}</small>
+    ${connected ? action('metadata','Verificar','search','',a.id) : ''}</div><p id="metadata" class="hint"></p>
+    <form id="asset" data-id="${esc(a.id)}"><h3>Noticias relacionadas</h3>
+    <p class="hint">${d.overrides.some(o => o.asset === a.id) ? 'Selección individual' : 'Vínculos de la entidad'}. Las empresas privadas dependen de menciones literales y aportaciones manuales.</p>
+    ${checklist(d,a.entity,sources(d,a))}
+    ${submit('Guardar selección individual')}
+    ${action('inherit','Usar vínculos de la entidad','','',a.id)}</form>
+    <div class="section stack">${action('manual','Añadir noticia o evento','news','',a.id)}
+    ${action('manage','Reordenar tarjetas','sliders') }
+    ${action('remove','Quitar de la colección','','danger',a.id)}</div>`);
+}
+export function manual(d,entity) {
+  show('Noticias y eventos',`<form id="manual">
+    <div class="fields"><label>Entidad<select name="entity">${options(entities(d),entity)}</select></label>
+    <label>Tipo<select name="kind"><option value="news">Noticia</option><option value="event">Evento</option></select></label></div>
+    <label>Titular o acontecimiento<input required name="headline" maxlength="350"></label>
+    <label>Fuente<input name="source" placeholder="Manual" maxlength="120"></label>
+    <label>Enlace original<input type="url" name="url" maxlength="2048" placeholder="https://"></label>
+    <div class="fields"><label>Publicación local<input name="published" type="datetime-local"></label>
+    <label>Fecha del evento<input type="date" name="eventDate"></label></div>
+    <label>Categoría<input name="category" maxlength="100" placeholder="Corporativa"></label>
+    <label>Resumen<textarea name="summary" maxlength="2000"></textarea></label>
+    ${submit('Guardar registro')}</form>
+    <div class="section"><h3>Registros manuales</h3>${d.manual.map(n => `<div class="order"><span>${esc(n.headline)}</span>${btn('remove-item','close','Eliminar registro','',n.id)}</div>`).join('') || '<p class="hint">Sin registros.</p>'}</div>`);
+}
+export function transfer(connected) {
+  show('Importar y exportar',`<div class="stack"><h3>Panel personal</h3>
+    <p class="hint">Incluye colecciones, preferencias, instrumentos, entidades, vínculos y entradas manuales. Se excluyen la URL de conexión y las credenciales.</p>
+    ${action('export','Descargar panel JSON','data')}
+    <label>Restaurar panel JSON<input type="file" id="upload" accept=".json,application/json"></label></div>
+    ${connected ? `<div class="section stack"><h3>Datos de la vista actual</h3><p class="hint">Solo los registros cargados. Comprueba los permisos de almacenamiento de tus proveedores antes de guardar una copia privada.</p>
+    <label class="inline"><input type="checkbox" id="rights">Tengo permiso para guardar estos datos</label>
+    ${action('dataset','Registros JSON') }${action('csv','Series OHLC en CSV')}</div>` : ''}`);
+}

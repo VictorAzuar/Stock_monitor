@@ -1,0 +1,123 @@
+import { providers } from './config.js';
+import { workerOrigin } from './storage.js';
+
+const messages = {
+  TOKEN_SETUP:'Falta configurar el token del Worker o tiene un formato inválido',
+  AUTH:'Token de sesión incorrecto', MISSING_KEY:'Falta la clave en Cloudflare',
+  WORKER_URL:'Usa el origen HTTPS de stock-monitor-api en workers.dev, sin rutas ni parámetros',
+  ORIGIN:'Origen no autorizado', PARAMETERS:'Parámetros no admitidos', ROUTE:'Ruta no disponible',
+  PROVIDER_AUTH:'Clave rechazada por el proveedor', PLAN_OR_PERMISSION:'Plan o permisos insuficientes',
+  RATE_LIMIT:'Límite de peticiones', DAILY_LIMIT:'Créditos diarios agotados', NO_COVERAGE:'Sin cobertura',
+  NO_QUOTE:'Sin cotización', NO_SERIES:'Sin histórico', FX_UNAVAILABLE:'Sin tipo de cambio compatible',
+  INSTRUMENT_MISMATCH:'El mercado o el ticker devuelto no coincide',
+  INVALID_DATA:'Respuesta inválida', UPSTREAM:'Fallo del proveedor', NETWORK:'El proveedor no responde',
+  OFFLINE:'No se pudo contactar con el Worker. Comprueba URL, red y CORS',
+  INTERNAL:'Error interno del Worker', ABORT:'Petición cancelada'
+};
+export function describe(e) {
+  const name = providers[e?.provider];
+  return (name ? name + ' · ' : '') + (messages[e?.code || e?.message] || messages.OFFLINE)
+    + (e?.retryAfter ? ` · ${e.retryAfter} s` : '');
+}
+const problem = x => Object.assign(Error(x.code),x);
+const sleep = ms => new Promise(resolve => setTimeout(resolve,ms));
+
+export class Session {
+  #token;
+  #pending = new Map();
+  #queue = [];
+  #cache = new Map();
+  #active = 0;
+  #controller = new AbortController();
+  #batches = new Map();
+  constructor(origin, token) {
+    this.origin = workerOrigin(origin);
+    this.#token = token;
+  }
+  close() {
+    this.#token = '';
+    this.#controller.abort();
+    this.#cache.clear();
+    this.dropQueue();
+  }
+  dropQueue() {
+    for (const q of this.#queue.splice(0)) {
+      this.#pending.delete(q.url);
+      q.reject(problem({ code:'ABORT' }));
+    }
+  }
+  resume() {
+    if (document.hidden || this.#controller.signal.aborted) return;
+    this.#queue.sort((a,b) => a.priority-b.priority);
+    while (this.#active < 4 && this.#queue.length) {
+      const job = this.#queue.shift();
+      this.#active++;
+      this.#fetch(job.url).then(result => {
+        if (job.ttl && !(Array.isArray(result) && result.some(x => x.error))) {
+          this.#cache.set(job.url, { result, until:Date.now() + job.ttl * 1000 });
+          if (this.#cache.size > 128) this.#cache.delete(this.#cache.keys().next().value);
+        }
+        job.resolve(result);
+      },job.reject).finally(() => { this.#active--; this.resume(); });
+    }
+  }
+  async #fetch(url) {
+    for (let attempt=0; ; attempt++) {
+      if (this.#controller.signal.aborted || document.hidden) throw problem({ code:'ABORT' });
+      try {
+        const response = await fetch(url, {
+          headers:{ Authorization:'Bearer ' + this.#token }, credentials:'omit', cache:'no-store',
+          referrerPolicy:'no-referrer', redirect:'error',
+          signal:AbortSignal.any([this.#controller.signal,AbortSignal.timeout(32000)])
+        });
+        const body = await response.json();
+        if (!response.ok || body.error) throw problem(body.error || { code:'OFFLINE' });
+        if (body.schemaVersion !== 1 || body.data == null) throw problem({ code:'INVALID_DATA' });
+        return body.data;
+      } catch (e) {
+        if (this.#controller.signal.aborted) throw problem({ code:'ABORT' });
+        if (typeof e.code === 'string') throw e;
+        if (attempt === 1) throw problem({ code:'OFFLINE' });
+        await sleep(600 * 2 ** attempt);
+      }
+    }
+  }
+  request(path,params = {},priority = 1,ttl = 0) {
+    const url = this.origin + '/v1/' + path + '?' + new URLSearchParams(params);
+    const cached = this.#cache.get(url);
+    if (cached?.until > Date.now()) return Promise.resolve(cached.result);
+    if (this.#pending.has(url)) return this.#pending.get(url);
+    const work = new Promise((resolve,reject) => {
+      this.#queue.push({ url, priority, ttl, resolve, reject });
+      queueMicrotask(() => this.resume());
+    }).finally(() => { if (this.#pending.get(url) === work) this.#pending.delete(url); });
+    this.#pending.set(url,work);
+    return work;
+  }
+  quote(asset) {
+    if (!this.#batches.has(asset.mic)) {
+      this.#batches.set(asset.mic, []);
+      queueMicrotask(() => {
+        const batch = this.#batches.get(asset.mic);
+        this.#batches.delete(asset.mic);
+        while (batch.length) {
+          const group = batch.splice(0,4);
+          const assets = [...new Set(group.map(x => x.id))].sort().join(',');
+          this.request('quotes',{ assets },1,45).then(rows => {
+            for (const job of group) {
+              const row = rows.find(x => x.asset === job.id);
+              if (!row || row.error) job.reject(problem({ ...(row?.error || { code:'NO_QUOTE' }), fallbackError:row?.fallbackError }));
+              else job.resolve(row);
+            }
+          }).catch(e => group.forEach(job => job.reject(e)));
+        }
+      });
+    }
+    return new Promise((resolve,reject) => this.#batches.get(asset.mic).push({ id:asset.id,resolve,reject }));
+  }
+  series(asset,window) { return this.request('series',{ asset,window },0,240); }
+  fx(pair,window) { return this.request('fx',{ pair,window },1,240); }
+  search(q) { return this.request('search',{ q },0,3600); }
+  metadata(asset) { return this.request('metadata',{ asset },0,3600); }
+  diagnostics() { return this.request('diagnostics',{},-1); }
+}

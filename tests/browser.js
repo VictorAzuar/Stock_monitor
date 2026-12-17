@@ -1,0 +1,144 @@
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { chromium } from 'playwright';
+import { server } from './server.js';
+const { Miniflare,convertV4MiniflareOptions }=createRequire(new URL('../worker/package.json',import.meta.url))('miniflare');
+
+const srv=await server();
+const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH || undefined});
+const testToken=crypto.randomUUID();
+const edge=new Miniflare(convertV4MiniflareOptions({
+  modules:true, scriptPath:'worker/.wrangler/check/index.js',compatibilityDate:'2026-10-01',
+  bindings:{ APP_ACCESS_TOKEN:testToken,ALLOWED_ORIGIN:new URL(srv.url).origin },
+  durableObjects:{GATE:{className:'MarketGate',useSQLite:true}}
+}));
+const issues=[];
+try {
+  const page=await browser.newPage({ isMobile:true,hasTouch:true,locale:'es-ES',timezoneId:'Europe/Madrid',
+    userAgent:'Mozilla/5.0 (Linux; Android 16) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Mobile Safari/537.36' });
+  page.setDefaultTimeout(5000);
+  page.on('pageerror',err => issues.push(err.message));
+  const size=async (width,height) => { await page.setViewportSize({ width,height }); await page.waitForTimeout(120); };
+  const act=(name,root='') => page.locator(root + ' [data-act="' + name + '"]').first().tap();
+  const close=() => act('close','#modal');
+  await page.goto(srv.url);
+  await page.waitForSelector('.card');
+  assert.equal(await page.locator('.card').count(),8);
+  assert.equal(await page.locator('canvas').count(),0);
+  await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
+  const cdp=await page.context().newCDPSession(page);
+  const manifest=await cdp.send('Page.getAppManifest');
+  assert.equal(manifest.errors.length,0);
+  for (const [w,h,n] of [[320,720,1],[360,800,1],[412,915,1],[640,1024,2],[740,360,3],[915,412,3],[1024,768,3],[1280,920,3],[1600,900,4]]) {
+    await size(w,h);
+    const dimensions=await page.evaluate(() => [document.documentElement.scrollWidth,
+      getComputedStyle(document.querySelector('#board')).gridTemplateColumns.split(' ').length]);
+    assert.deepEqual(dimensions,[w,n]);
+    console.log(w,h,'✓',n,'columns');
+  }
+  await size(390,844);
+  await act('theme');
+  await act('manage','#controls'); await act('duplicate','#modal');
+  await page.fill('#copy [name=name]','Prueba de integración');
+  await page.tap('#copy button[type=submit]');
+  await act('manage','#controls'); await act('down','#modal'); await close();
+  assert.equal(await page.locator('.card').first().getAttribute('data-id'),'XNAS:AMD');
+  await act('add','#controls');
+  await page.fill('#search input','Xetra');
+  await page.tap('#results [data-id="XETR:NVD"]');
+  await page.selectOption('[data-pref=market]','DE');
+  assert.equal(await page.locator('.card').count(),1);
+  await page.reload();
+  await page.waitForSelector('.card');
+  assert.equal(await page.locator('.card').first().getAttribute('data-id'),'XETR:NVD');
+  assert.equal(await page.locator('html').getAttribute('data-theme'),'light');
+  assert.equal(await page.evaluate(async () => (await (await import('./js/storage.js')).snapshot()).collections.length),8);
+  await act('asset','.card');
+  await page.locator('.checklist input').first().check();
+  await page.tap('#asset button[type=submit]');
+  await act('expand','.card');
+  assert.equal(await page.locator('#modal').getAttribute('class'),'full');
+  await close();
+  for (const mode of ['normalized','delta','smooth','cards']) await page.selectOption('[data-pref=mode]',mode);
+  await page.tap('[data-act=window][data-id="5y"]');
+  await act('menu','#top'); await act('transfer','#modal');
+  const file=page.waitForEvent('download');
+  await act('export','#modal');
+  const path=await (await file).path();
+  page.once('dialog',d => d.accept());
+  await page.setInputFiles('#upload',path);
+  await page.waitForSelector('#modal',{ state:'hidden' });
+  console.log('✓ Touch, collections, filters, versioned export/import and IndexedDB');
+
+  // Use the real local Worker in workerd. It has no financial keys and cannot fetch quotes.
+  const worker='https://stock-monitor-api.test.workers.dev';
+  const calls=[];
+  await page.route(worker + '/**',async route => {
+    const req=route.request();
+    assert.ok(!req.url().includes(testToken));
+    const headers=await req.allHeaders();
+    calls.push(new URL(req.url()).pathname);
+    const res=await edge.dispatchFetch(req.url(),{ headers,method:req.method() });
+    await route.fulfill({ status:res.status, headers:Object.fromEntries(res.headers), body:await res.text() });
+  });
+  await act('settings','#connection');
+  const login=async token => {
+    await page.fill('[name=origin]',worker);
+    await page.fill('[name=token]',token);
+    await page.tap('#login button[type=submit]');
+  };
+  await login(crypto.randomUUID());
+  await page.getByText('Token de sesión incorrecto',{ exact:true }).waitFor();
+  await login(testToken);
+  await page.waitForSelector('#diagnostics .error');
+  assert.equal(await page.locator('#diagnostics .error').count(),2);
+  await close();
+  await page.waitForSelector('.card .error');
+  await page.waitForTimeout(300);
+  for (const path of ['diagnostics','quotes','series','news','events']) assert.ok(calls.includes('/v1/' + path),path);
+  assert.equal(await page.evaluate(async token => {
+    const stored=JSON.stringify([localStorage,sessionStorage,await (await import('./js/storage.js')).snapshot()]);
+    const cached=await Promise.all((await caches.keys()).map(async k => (await (await caches.open(k)).keys()).map(r=>r.url)));
+    return stored.includes(token) || cached.flat().some(url => url.includes('workers.dev'));
+  },testToken),false);
+  await page.reload();
+  await page.getByText('Inicia tu sesión').waitFor();
+  console.log('✓ Worker authentication, diagnostics, missing keys, session and cache isolation');
+
+  // Exercise renderer mechanics independently of the app and its financial data sources.
+  await page.evaluate(async () => {
+    const { draw }=await import('./js/charts.js');
+    const div=document.createElement('div');
+    div.id='render-test';
+    div.style.cssText='position:fixed;inset:0;background:#111;z-index:100';
+    document.body.append(div);
+    const points=Array.from({ length:100 },(_,i) => ({ time:(i+1)*300, value:i }));
+    const renderer=draw(div,[{ label:'x',color:'#44ccaa',points }],{ interactive:true,interval:'5min',
+      onCursor:s => { div.dataset.cursor=s; } });
+    div.getRange=() => renderer.timeScale().getVisibleLogicalRange();
+  });
+  await page.waitForSelector('#render-test canvas');
+  const range=() => page.evaluate(() => document.getElementById('render-test').getRange());
+  const before=await range();
+  const touch=async (type,points) => cdp.send('Input.dispatchTouchEvent',{ type,touchPoints:points.map(([x,y],id) => ({x,y,id})) });
+  await touch('touchStart',[[170,210]]);
+  await page.waitForTimeout(500);
+  await touch('touchMove',[[180,210]]);
+  await page.waitForFunction(() => !!document.getElementById('render-test').dataset.cursor);
+  await touch('touchEnd',[]);
+  await touch('touchStart',[[140,200],[220,200]]);
+  for(let i=1;i<=6;i++) { await touch('touchMove',[[140-i*12,200],[220+i*12,200]]); await page.waitForTimeout(35); }
+  await touch('touchEnd',[]);
+  await page.waitForTimeout(150);
+  const after=await range();
+  assert.ok(after.to-after.from < before.to-before.from);
+  await size(844,390);
+  assert.equal(await page.locator('#render-test .tv-lightweight-charts').evaluate(n=>n.clientWidth),844);
+  await page.context().setOffline(true);
+  await page.reload();
+  await page.waitForSelector('.card');
+  console.log('✓ Touch crosshair, pinch, orientation, service worker offline shell');
+  assert.deepEqual(issues,[]);
+} finally {
+  await edge.dispose(); await browser.close(); srv.close();
+}

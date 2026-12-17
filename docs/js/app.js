@@ -1,0 +1,437 @@
+import { inMarket } from './config.js';
+import { current, instrument, addInstrument, createCollection, newDashboard, move, validate } from './dashboards.js';
+import { load, save, snapshot, download, csv, workerOrigin, endpointKey } from './storage.js';
+import { align, clip, isoDate, quality, seconds } from './analytics.js';
+import { Session, describe } from './market-data.js';
+import { collect, itemsFor } from './news.js';
+import { draw, dispose } from './charts.js';
+import { action, btn, esc, header, sidebar, controls, notice, cardHead, priceView, feed, comparison } from './view.js';
+import * as dialogs from './dialogs.js';
+
+const $ = s => document.querySelector(s);
+const { modal, show } = dialogs;
+const board = $('#board');
+let d, origin = '', session = null, diag = null, epoch = 0, auto, toastTimer, frame;
+let assets = [], observer, remote = [], selected, compareChart, expanded;
+const hidden = new Set(), more = new Set(), records = new Map(), cards = new Map(), visible = new Set();
+const retries = new Map();
+
+function toast(message) {
+  clearTimeout(toastTimer);
+  $('#toast').textContent = message;
+  $('#toast').hidden = false;
+  toastTimer = setTimeout(() => { $('#toast').hidden = true; },4000);
+}
+function report(message) {
+  const err = $('#form-error');
+  if (modal.open && err) { err.textContent = message; err.scrollIntoView({ block:'nearest' }); }
+  else toast(message);
+}
+
+try {
+  d = load();
+  const url = localStorage.getItem(endpointKey);
+  if (url) origin = workerOrigin(url);
+} catch {
+  try { d = validate(await snapshot()); }
+  catch { d = newDashboard(); }
+  toast('No se pudo leer el almacenamiento principal. Revisa las preferencias.');
+}
+
+for (const id of d.prefs.hidden) hidden.add(id);
+function persist() {
+  d.prefs.hidden=[...hidden];
+  try { save(d); }
+  catch { toast('Sin espacio en el almacenamiento local. Exporta el panel.'); }
+  snapshot(structuredClone(d)).catch(() => toast('Copia de IndexedDB no disponible.'));
+}
+function invalidate() {
+  epoch++;
+  cancelAnimationFrame(frame);
+  for (const id of retries.values()) clearTimeout(id);
+  retries.clear();
+  records.clear();
+  session?.dropQueue();
+}
+function resetTimer() {
+  clearInterval(auto);
+  if (session && !document.hidden && d.prefs.refresh)
+    auto = setInterval(refresh,d.prefs.refresh * 60000);
+}
+function render() {
+  invalidate();
+  observer?.disconnect();
+  visible.clear();
+  dispose(board);
+  cards.clear();
+  const p = d.prefs;
+  assets = current(d).assets.map(id => instrument(d,id)).filter(a => inMarket(a,p.market));
+  document.documentElement.dataset.theme = p.theme;
+  $('meta[name=theme-color]').content = p.theme === 'dark' ? '#0b0f15' : '#f3f6fa';
+  $('#top').innerHTML = header(d,!!session,diag);
+  $('#rail').innerHTML = sidebar(d);
+  $('#controls').innerHTML = controls(d,assets.length);
+  $('#connection').innerHTML = notice(!!session,origin,diag);
+  board.className = p.mode === 'cards' ? 'grid' : 'compare';
+  board.replaceChildren();
+  if (!assets.length) {
+    board.innerHTML = `<div class="empty"><b>${current(d).assets.length ? 'Sin activos en este mercado' : 'Colección vacía'}</b>
+      ${current(d).assets.length ? action('all','Ver todos los mercados') : action('add','Añadir activo','add','primary')}</div>`;
+  } else if (p.mode === 'cards') {
+    observer = new IntersectionObserver(entries => {
+      for (const entry of entries) {
+        const id = entry.target.dataset.id;
+        if (!entry.isIntersecting) { visible.delete(id); continue; }
+        visible.add(id);
+        if (!records.has(id)) fetchCard(instrument(d,id));
+      }
+    },{ rootMargin:'50px 0px' });
+    for (const a of assets) {
+      const node = document.createElement('article');
+      node.dataset.id = a.id;
+      node.className = 'card';
+      node.innerHTML = cardHead(a) + '<div class="body"></div><div class="bottom"></div>';
+      board.append(node);
+      cards.set(a.id,node);
+      paint(a);
+      observer.observe(node);
+    }
+  } else {
+    plotComparison();
+    assets.filter(a => !hidden.has(a.id)).forEach(a => fetchCard(a));
+  }
+  resetTimer();
+}
+function saveRender(close=true) {
+  if (close) modal.close();
+  persist();
+  render();
+}
+function refresh() {
+  if (document.hidden || !session) return;
+  for (const a of assets) {
+    if (d.prefs.mode === 'cards' ? visible.has(a.id) || a.id === expanded : !hidden.has(a.id)) fetchCard(a);
+  }
+  resetTimer();
+}
+
+function paintPrice(node,a,r,full=false) {
+  const target = node.querySelector('.body');
+  dispose(target);
+  const view = priceView(d,a,r,!!session,full);
+  target.innerHTML = view.html;
+  if (!view.points?.length) return;
+  const color = getComputedStyle(document.documentElement).getPropertyValue(view.trend < 0 ? '--red' : view.trend > 0 ? '--green' : '--accent').trim();
+  const rows = [{ label:a.ticker,color,points:view.points.map(p => ({ time:p.time,value:p.close })) }];
+  const chart = draw(target.querySelector('.plot'),rows,{ interactive:full,interval:view.interval,
+    onCursor:full ? s => { const out = modal.querySelector('.cursor'); if (out) out.textContent=s; } : null });
+  if (full) compareChart = chart;
+}
+function paint(a,part='all') {
+  if (d.prefs.mode !== 'cards') {
+    cancelAnimationFrame(frame);
+    frame = requestAnimationFrame(plotComparison);
+    return;
+  }
+  const node = cards.get(a.id);
+  if (!node) return;
+  const r = records.get(a.id);
+  if (part !== 'feed') {
+    paintPrice(node,a,r);
+    if (expanded === a.id && modal.open && modal.dataset.kind === 'expanded') paintPrice(modal,a,r,true);
+  }
+  if (part !== 'price') node.querySelector('.bottom').innerHTML = feed(d,a,r,more.has(a.id),!!session);
+}
+function plotComparison() {
+  if (d.prefs.mode === 'cards') return;
+  dispose(board);
+  const view = comparison(d,assets,records,hidden,!!session);
+  board.innerHTML = view.html;
+  if (view.rows.length) compareChart = draw(board.querySelector('.plot'),align(view.rows),{
+    percent:true,interactive:true,interval:view.interval,
+    onCursor:s => { const out=board.querySelector('.cursor'); if (out) out.textContent=s; }
+  });
+}
+function expand(a) {
+  expanded = a.id;
+  show(a.name,`${cardHead(a,true)}<div class="row"><div class="cursor"></div>${btn('fit','expand','Ajustar gráfica')}</div>
+    <div class="body"></div><p class="hint">${session ? 'Pellizca para ampliar. Mantén pulsado para consultar una muestra.' : 'Conecta el Worker para consultar el histórico.'}</p>
+    ${session ? '' : action('settings','Conectar','','primary')}`,'full','expanded');
+  paintPrice(modal,a,records.get(a.id),true);
+  if (!records.has(a.id)) fetchCard(a);
+}
+function retry(a,error,attempt) {
+  if (error?.code !== 'RATE_LIMIT' || attempt >= 3 || retries.has(a.id)) return;
+  const wait = Math.max(error.retryAfter || 1,2 ** attempt) * 1000 + 500;
+  retries.set(a.id,setTimeout(() => {
+    retries.delete(a.id);
+    if (document.hidden) return;
+    if (d.prefs.mode === 'cards' ? visible.has(a.id) : !hidden.has(a.id)) fetchCard(a,attempt+1);
+    else records.delete(a.id);
+  },wait));
+}
+
+function fetchCard(a,attempt=0) {
+  const api = session, run = epoch;
+  if (!api || !a || document.hidden || records.get(a.id)?.busy) return;
+  const p = { ...d.prefs };
+  const showCard = p.mode === 'cards';
+  const record = { busy:true, loadingFeed:showCard };
+  records.set(a.id,record);
+  const active = () => epoch === run && records.get(a.id) === record;
+  function failed(key,error) {
+    if (!active()) return;
+    record[key] = error;
+    retry(a,error,attempt);
+  }
+  const history = api.series(a.id,p.window).then(async s => {
+    if (!active()) return;
+    record.series = s;
+    if (showCard || p.currency === 'local') return;
+    const unit = s.currency || a.currency;
+    record.factor = ['GBX','GBp'].includes(unit) ? 0.01 : 1;
+    const base = record.factor === 0.01 ? 'GBP' : unit;
+    if (base === p.currency) return;
+    record.pair = base + '/' + p.currency;
+    try { record.fx = await api.fx(record.pair,p.window); }
+    catch (e) { failed('fxError',e); }
+  }).catch(e => failed('seriesError',e)).finally(() => { if (active()) paint(a,'price'); });
+  const tasks = [history];
+  if (showCard) {
+    tasks.push(api.quote(a).then(q => { record.quote=q; }).catch(e => failed('quoteError',e))
+      .finally(() => { if (active()) paint(a,'price'); }));
+    tasks.push(collect(api,d,a).then(data => {
+      record.feed = data;
+      if (active()) for (const issue of data.issues) retry(a,issue,attempt);
+    }).catch(e => { record.feed = { entries:[],issues:[e] }; }).finally(() => {
+      record.loadingFeed=false;
+      if (active()) paint(a,'feed');
+    }));
+  }
+  Promise.allSettled(tasks).then(() => { record.busy=false; });
+}
+async function connect(form,values) {
+  let candidate;
+  try { candidate = new Session(values.origin.trim(),values.token); }
+  catch { throw Error('Usa la URL HTTPS de stock-monitor-api en workers.dev, sin rutas ni parámetros.'); }
+  form.elements.token.value='';
+  const next = await candidate.diagnostics().catch(e => { candidate.close(); throw e; });
+  if (!modal.open || !form.isConnected) { candidate.close(); return; }
+  session?.close();
+  session = candidate; origin = candidate.origin; diag = next;
+  try { localStorage.setItem(endpointKey,origin); } catch { /* Session still works. */ }
+  modal.close(); render();
+  if (Object.values(diag).every(x => x.ok)) toast('Twelve Data y Finnhub verificados.');
+  else dialogs.settings(d,origin,true,diag);
+}
+function include(row,entity) {
+  addInstrument(d,row,entity);
+  d.prefs.market = 'all';
+  saveRender();
+  toast(row.ticker + ' añadido a ' + current(d).name);
+}
+function addManual(values) {
+  const { kind, entity, eventDate } = values;
+  if (kind === 'event' && !eventDate) throw Error('Indica la fecha del acontecimiento.');
+  if (!values.headline.trim()) throw Error('Falta el titular.');
+  const url = values.url ? new URL(values.url) : null;
+  if (url && (!['http:','https:'].includes(url.protocol) || url.username || url.password)) throw Error('Enlace no válido.');
+  d.manual.unshift({ id:crypto.randomUUID(), entity, kind, eventDate:eventDate || null,
+    headline:values.headline.trim(), source:values.source.trim() || 'Manual', provider:'manual',
+    summary:values.summary.trim(), url:url?.href || null, category:values.category.trim() || 'Corporativa',
+    publishedAt:values.published ? Date.parse(values.published)/1000 : seconds(), retrievedAt:seconds() });
+  saveRender();
+}
+function dataset(asCsv) {
+  if (!$('#rights')?.checked) return report('Confirma que tienes permiso para guardar la información.');
+  const rows = [], entries = [];
+  for (const a of assets) {
+    const r = records.get(a.id);
+    if (!r) continue;
+    const { points,session:label } = clip(r.series?.points || [],d.prefs.window,a.timezone);
+    const feed = itemsFor(d,a,r.feed?.entries);
+    entries.push({ asset:a.id, currency:a.currency, quote:r.quote, quality:{ freshness:quality(r.quote),
+      session:label, errors:[r.quoteError,r.seriesError,r.fxError,...(r.feed?.issues || [])].filter(Boolean).map(describe) },
+      series:r.series && { ...r.series,points }, fx:r.fx, ...feed });
+    for (const p of points) rows.push([a.id,r.series.currency || a.currency,r.series.interval,
+      r.series.timeKind === 'session-date' ? isoDate(p.time) : new Date(1000*p.time).toISOString(),
+      p.open,p.high,p.low,p.close,p.volume,r.series.provider,r.series.retrievedAt]);
+  }
+  if (asCsv) return download('stock-ohlc.csv',csv([['asset','currency','interval','time','open','high','low','close','volume','provider','retrievedAt'],...rows]),'text/csv');
+  download('stock-records.json',JSON.stringify({ schemaVersion:1, exportedAt:seconds(), dashboard:d, entries },null,2));
+}
+
+async function click(act,id) {
+  const a = instrument(d,id);
+  const c = current(d);
+  switch (act) {
+    case 'menu': return dialogs.collectionMenu(d);
+    case 'settings': return dialogs.settings(d,origin,!!session,diag);
+    case 'close': return modal.close();
+    case 'diagnose': {
+      const currentSession = session;
+      const result = await currentSession.diagnostics();
+      if (currentSession !== session) return;
+      diag = result;
+      $('#top').innerHTML = header(d,true,diag);
+      if ($('#diagnostics')) $('#diagnostics').innerHTML = dialogs.diagnostics(diag);
+      $('#connection').innerHTML = notice(true,origin,diag);
+      const checks = $('#diagnostics');
+      if (checks) checks.insertAdjacentHTML('beforeend','<small>Verificación completada.</small>');
+      return;
+    }
+    case 'logout':
+      session.close(); session=null; diag=null; remote=[]; selected=null; modal.close(); render(); return;
+    case 'refresh':
+      if (!session) return dialogs.settings(d,origin,false);
+      refresh(); return toast('Actualizando activos visibles…');
+    case 'theme': d.prefs.theme = d.prefs.theme === 'dark' ? 'light' : 'dark'; break;
+    case 'group': d.prefs.collection = id; hidden.clear(); break;
+    case 'window': d.prefs.window = id; break;
+    case 'all': d.prefs.market = 'all'; break;
+    case 'create': return dialogs.collectionForm(d,false);
+    case 'duplicate': return dialogs.collectionForm(d,true);
+    case 'manage': return dialogs.manage(d);
+    case 'remove-group':
+      if (d.collections.length < 2 || !confirm('¿Eliminar la colección «' + c.name + '»?')) return;
+      d.collections=d.collections.filter(x => x.id !== c.id);
+      d.prefs.collection=d.collections[0].id; break;
+    case 'remove': c.assets=c.assets.filter(x => x !== id); hidden.delete(id); break;
+    case 'up':
+    case 'down': {
+      const top = modal.scrollTop;
+      move(d,id,act === 'up' ? -1 : 1);
+      saveRender(false); dialogs.manage(d); modal.scrollTop=top; return;
+    }
+    case 'add':
+      remote=[]; dialogs.searchForm(!!session);
+      $('#results').innerHTML=dialogs.searchResults(d,'',remote); return;
+    case 'include':
+      if (a) return include(a);
+      selected=remote.find(x => x.id === id);
+      return dialogs.entityForm(d,selected);
+    case 'asset': return dialogs.assetForm(d,a,!!session);
+    case 'metadata': {
+      const target = $('#metadata');
+      const meta = await session.metadata(id);
+      target.textContent=[meta.name,meta.exchange,meta.currency,meta.timezone].join(' · ');
+      return;
+    }
+    case 'inherit': d.overrides=d.overrides.filter(o => o.asset !== id); break;
+    case 'expand': return expand(a);
+    case 'fit': return compareChart?.timeScale().fitContent();
+    case 'toggle':
+      if (hidden.has(id)) { hidden.delete(id); if (!records.has(id)) fetchCard(a); }
+      else hidden.add(id);
+      persist(); return plotComparison();
+    case 'more-news':
+      if (more.has(id)) more.delete(id); else more.add(id);
+      return paint(a,'feed');
+    case 'manual': return dialogs.manual(d,a?.entity || instrument(d,c.assets[0])?.entity || d.entities[0].id);
+    case 'remove-item':
+      if (!confirm('¿Eliminar el registro manual?')) return;
+      d.manual=d.manual.filter(x => x.id !== id); break;
+    case 'relations': return dialogs.relations(d,instrument(d,c.assets[0])?.entity || d.entities[0].id);
+    case 'transfer': return dialogs.transfer(!!session);
+    case 'export': return download('stock-dashboard.json',JSON.stringify(validate(d),null,2));
+    case 'dataset': return dataset(false);
+    case 'csv': return dataset(true);
+    default: return;
+  }
+  saveRender();
+}
+function errorText(e) {
+  return typeof e.code === 'string' ? describe(e) : (e.name === 'Error' ? e.message : 'Operación no disponible. Revisa los datos.');
+}
+document.addEventListener('click',async e => {
+  const button = e.target.closest('[data-act]');
+  if (!button || button.disabled) return;
+  button.disabled=true;
+  try { await click(button.dataset.act,button.dataset.id); }
+  catch (err) { report(errorText(err)); }
+  finally { button.disabled=false; }
+});
+modal.addEventListener('close',() => {
+  if (modal.open) return;
+  expanded=null;
+  dispose(modal); modal.replaceChildren();
+});
+modal.addEventListener('input',e => {
+  if (e.target.name === 'q') {
+    remote=[];
+    $('#results').innerHTML=dialogs.searchResults(d,e.target.value,[]);
+  }
+  if (e.target.name === 'kind') modal.querySelector('[name=eventDate]').required = e.target.value === 'event';
+});
+modal.addEventListener('submit',async e => {
+  e.preventDefault();
+  const form=e.target;
+  const data = new FormData(form);
+  const v=Object.fromEntries(data);
+  const submit = form.querySelector('button[type=submit]');
+  if (submit?.disabled) return;
+  if (submit) submit.disabled=true;
+  $('#form-error').textContent='';
+  try {
+    if ('name' in v && !v.name.trim()) throw Error('Escribe un nombre.');
+    switch (form.id) {
+      case 'login': return await connect(form,v);
+      case 'search': {
+        if (!session || !v.q.trim()) return;
+        const rows=await session.search(v.q.trim());
+        if (!form.isConnected || form.elements.q.value !== v.q) return;
+        remote=rows;
+        $('#results').innerHTML=dialogs.searchResults(d,v.q,rows); return;
+      }
+      case 'issuer': return include(selected,v.entity);
+      case 'create':
+      case 'copy': createCollection(d,v.name.trim(),form.id === 'copy'); hidden.clear(); break;
+      case 'rename': current(d).name=v.name.trim(); break;
+      case 'manual': return addManual(v);
+      case 'new-entity': {
+        const name = v.name.trim();
+        if (d.entities.some(x => x.name.toLowerCase() === name.toLowerCase())) throw Error('Ya existe esta entidad.');
+        const id=crypto.randomUUID();
+        d.entities.push({ id,name });
+        persist(); return dialogs.relations(d,id);
+      }
+      case 'relations':
+        d.relations = [...d.relations.filter(x => x.to !== v.target),...data.getAll('entity').map(from => ({ from,to:v.target }))]; break;
+      case 'asset':
+        d.overrides = [...d.overrides.filter(o => o.asset !== form.dataset.id),{ asset:form.dataset.id,entities:data.getAll('entity') }]; break;
+      default: return;
+    }
+    saveRender();
+  } catch (err) { report(errorText(err)); }
+  finally { if (submit) submit.disabled=false; }
+});
+document.addEventListener('change',async e => {
+  const t = e.target;
+  if (t.id === 'upload' && t.files.length) {
+    try {
+      if (t.files[0].size > 3500000) throw Error();
+      const next = validate(JSON.parse(await t.files[0].text()));
+      if (!confirm('¿Reemplazar el panel local y sus registros manuales con el archivo importado?')) return;
+      d=next; hidden.clear(); for (const id of d.prefs.hidden) hidden.add(id); more.clear(); saveRender(); toast('Panel restaurado.');
+    } catch { report('Panel JSON no válido, incompatible o demasiado grande.'); }
+  }
+  if (t.id === 'target') return dialogs.relations(d,t.value);
+  const pref=t.dataset.pref;
+  if (!pref) return;
+  d.prefs[pref]=pref === 'sma' ? Math.min(50,Math.max(2,Math.round(+t.value))) : pref === 'refresh' ? +t.value : t.value;
+  if (pref === 'refresh') {
+    resetTimer(); persist();
+    $('#controls').innerHTML = controls(d,assets.length);
+  }
+  else saveRender();
+});
+document.addEventListener('visibilitychange',() => {
+  resetTimer();
+  if (!document.hidden && session) { session.resume(); refresh(); }
+});
+window.addEventListener('online',refresh);
+window.addEventListener('pagehide',e => {
+  if (!e.persisted) session?.close();
+});
+render();
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => toast('Instalación sin conexión no disponible.'));

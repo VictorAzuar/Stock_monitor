@@ -1,1 +1,45 @@
-# Stock_monitor
+# TensorThal Stock Monitor
+
+**v0.1.0** · Monitor bursátil personal instalable en Android. Funciona con HTML, CSS y módulos JavaScript estáticos en GitHub Pages. Un Worker privado de Cloudflare consulta Twelve Data y Finnhub. El código y la interfaz son públicos. La API exige un token personal.
+
+[Activación desde Android](DEPLOYMENT.md) · [Arquitectura y contrato de datos](ARCHITECTURE.md) · [Cambios](CHANGELOG.md) · [Licencia](LICENSE)
+
+## Primer uso
+
+1. Activa Pages desde la rama `main` y el directorio `/docs`.
+2. Conecta `worker/` a Workers Builds con el nombre `stock-monitor-api`.
+3. Añade los tres secretos de ejecución en el Worker. Sigue la [guía paso a paso](DEPLOYMENT.md).
+4. Abre la dirección que confirme GitHub Pages, pulsa **Conectar** e introduce la URL del Worker y el token personal. Comprueba los dos resultados del diagnóstico.
+
+Sin credenciales puedes organizar el panel y registrar noticias y eventos propios. Las tarjetas muestran que falta conectar. No hay un modo de simulación. La página puede abrirse sin conexión tras la primera carga. Para consultar mercado se necesita red y una sesión válida.
+
+## Uso del panel
+
+- **Colecciones.** Pulsa el título o el menú. Hay siete colecciones iniciales. Los tres puntos junto al título permiten crear, duplicar, renombrar, borrar y cambiar el orden.
+- **Añadir activo.** El botón **+** busca por nombre, mercado y ticker en el catálogo local. Con el Worker conectado puedes ampliar la búsqueda a Twelve Data y vincular el resultado a un emisor existente. El MIC distingue `XNAS:NVDA` de `XETR:NVD`. Las tarjetas identifican ADR y ETF. SPY, QQQ y FEZ representan índices mediante fondos y SOXX es un ETF.
+- **Noticias y eventos.** Usa el menú para registrar material propio o gestionar entidades y vínculos. En cada tarjeta, **⋯** cambia las entidades relacionadas o recupera las relaciones del emisor. Los titulares muestran fuente, fecha y procedencia directa o relacionada. Pulsa el titular para ir al original cuando exista enlace y **Resumen** para ampliar el texto disponible.
+- **Tiempo.** Las 24 horas naturales, la última sesión y el cambio sobre el cierre anterior tienen significados distintos. El periodo controla la gráfica. El dato de cierre anterior se conserva aparte. Amplía la tarjeta, arrastra, pellizca o mantén pulsado para inspeccionar una muestra.
+- **Comparación.** En el selector de visualización elige rentabilidad, delta o delta suavizada. Activa y desactiva instrumentos en la leyenda. El selector de moneda permite comparar en divisa local o con tipos de cambio históricos simultáneos en EUR o USD.
+- **Actualización.** Por defecto es manual. En Configuración puedes seleccionar 5, 15, 30 o 60 minutos. La caché se respeta también al pulsar actualizar.
+- **Copias.** Importar y exportar permite guardar el panel JSON. La exportación de registros de sesión y CSV requiere confirmar permisos de almacenamiento. Un panel importado no establece una conexión ni restaura el token.
+
+## Cobertura y costes
+
+El catálogo es una lista de instrumentos para solicitar a los proveedores. Cada plan y mercado determinan el acceso, la resolución y la latencia. El acceso a Nasdaq no garantiza el acceso a Xetra, BME, Londres o Asia. Los ETF pueden diferir de sus índices.
+
+| Proveedor | Uso en el monitor | Límites de referencia comprobados el 17 de diciembre de 2026 |
+| --- | --- | --- |
+| [Twelve Data](https://twelvedata.com/pricing) | Históricos, búsqueda, cotizaciones, mercado y divisas | Basic anuncia 8 créditos por minuto y 800 al día. Una consulta múltiple de precio consume por símbolo. |
+| [Finnhub](https://finnhub.io/pricing) | Noticias, resultados y cotización alternativa de EE. UU. | Free anuncia 60 llamadas por minuto para uso personal. La cobertura gratuita es principalmente estadounidense. |
+
+Con ocho instrumentos, la carga de todo el histórico y todas las cotizaciones puede necesitar varios minutos. La comprobación de conexión usa una cotización de Apple por proveedor si falta en caché. Los límites de la aplicación se aplican incluso con un plan superior. Empieza con una colección pequeña y la actualización manual.
+
+Consulta las condiciones de [Twelve Data](https://twelvedata.com/terms) y [Finnhub](https://finnhub.io/terms-of-service) y los derechos de cada bolsa. Twelve Data describe Basic como uso interno **non-display** en su tabla. Verifica los derechos de visualización para tu caso antes de mostrar los datos. Mantén el token privado. Una suscripción personal no concede automáticamente derechos de redistribución, integración comercial, archivo histórico ni entrenamiento de modelos.
+
+## Mantenimiento
+
+El frontend no requiere compilación. `docs/vendor` incluye la versión fijada de [TradingView Lightweight Charts™](https://www.tradingview.com/lightweight-charts/) y su licencia Apache 2.0. El módulo se sirve desde el mismo origen. Las marcas identificativas se documentan en [BRANDS.md](BRANDS.md).
+
+La comprobación de desarrollo usa Node 24, las dependencias bloqueadas de raíz y de `worker/` y Chromium. `npm test` cubre cálculos y contratos. `npm run check:worker` genera el paquete local mediante Wrangler. `npm run test:browser` verifica el frontend bajo `/Stock_monitor/` y ejecuta ese paquete en workerd, sin claves de proveedores. Estas tareas son para mantenimiento. El despliegue móvil se realiza íntegramente en los paneles web.
+
+Cuando cambies el frontend, actualiza el identificador de caché y el inventario de archivos de `docs/sw.js`. El script `npm run vendor` copia el módulo de gráficas y su licencia desde la versión bloqueada.

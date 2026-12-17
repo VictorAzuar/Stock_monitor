@@ -1,0 +1,163 @@
+import { colorFor, markets, modes, providers, windows } from './config.js';
+import { current, instrument } from './dashboards.js';
+import { badge, icon } from './icons.js';
+import { change, clip, compare, convert, quality, timeLabel, valid } from './analytics.js';
+import { describe } from './market-data.js';
+import { itemsFor } from './news.js';
+
+export const esc = val => String(val ?? '').replace(/[&<>"']/g,c => (
+  { '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
+export const btn = (act,key,label,extra='',id='') =>
+  `<button type="button" class="icon ${' ' + extra}" data-act="${act}" data-id="${esc(id)}" aria-label="${esc(label)}" title="${esc(label)}">${icon(key)}</button>`;
+export const action = (act,label,key='',cls='',id='') =>
+  `<button type="button" data-act="${act}" data-id="${esc(id)}" class="${cls}">${key ? icon(key) : ''}${esc(label)}</button>`;
+export const options = (values,current) => Object.entries(values).map(([v,label]) =>
+  `<option value="${esc(v)}" ${v === String(current) ? 'selected' : ''}>${esc(label)}</option>`).join('');
+export const select = (name,label,values,current,key) =>
+  `<label class="picker">${icon(key)}<select aria-label="${label}" data-pref="${name}">${options(values,current)}</select>${icon('down')}</label>`;
+const num = (x, signed=false) => Number.isFinite(x)
+  ? x.toLocaleString('es-ES',{ minimumFractionDigits:2,maximumFractionDigits:Math.abs(x) < 1 && x ? 4 : 2,
+    signDisplay:signed ? 'exceptZero' : 'auto',useGrouping:'always' }) : '—';
+const pct = n => Number.isFinite(n) ? num(n,true) + ' %' : '—';
+const sign = n => n > 0 ? 'gain' : n < 0 ? 'loss' : '';
+const menus = ['network','bars','processor','car','plane','shirt','globe'];
+
+export function sidebar(d) {
+  return `<nav><div class="row"><h3>Colecciones</h3>${btn('create','add','Crear colección')}</div>
+    ${d.collections.map(c => `<button class="collection ${c.id === d.prefs.collection ? 'selected' : ''}" data-act="group" data-id="${esc(c.id)}">
+      ${icon(menus[Number(c.id.split('-')[1])] || 'folder')}<span>${esc(c.name)}</span><small>${c.assets.length}</small></button>`).join('')}
+    </nav><div class="side-actions">
+    ${action('manual','Noticias y eventos','news') }
+    ${action('relations','Entidades y vínculos','network')}
+    ${action('transfer','Importar y exportar','data')}
+    ${action('settings','Configuración','settings')}</div>`;
+}
+
+export function header(d,connected,diag) {
+  const ready = connected && Object.values(diag || {}).every(x => x.ok);
+  return `<div class="brand">${btn('menu','menu','Colecciones y herramientas','mobile')}
+    <img alt="" src="./assets/mark.svg" width="36" height="36"><b>TensorThal</b><span>Stock Monitor</span>
+    </div><div class="toolbox"><button class="status ${ready ? 'online' : ''}" data-act="settings">
+    <i></i>${ready ? 'Conectado' : connected ? 'Revisar proveedores' : 'Sin conectar'}</button>
+    ${btn('refresh','refresh','Actualizar') }
+    ${btn('theme',d.prefs.theme === 'dark' ? 'theme' : 'moon','Cambiar tema')}
+    ${btn('settings','settings','Configuración')}</div>`;
+}
+export function controls(d,count) {
+  const p = d.prefs;
+  return `<div class="row heading"><div class="row title"><button class="title-button" data-act="menu"><h1>${esc(current(d).name)}</h1>${icon('down')}</button>
+    ${btn('manage','more','Gestionar colección')}</div>
+    <button class="primary" data-act="add" aria-label="Añadir activo">${icon('add')}<span>Añadir activo</span></button></div>
+    <div class="filters"><div class="selectors">
+    ${select('market','Mercado',markets,p.market,'globe')}
+    ${select('mode','Visualización',modes,p.mode,p.mode === 'cards' ? 'grid' : 'bars')}</div>
+    <div class="segments" role="group" aria-label="Ventana temporal">${Object.entries(windows).map(([k,v]) =>
+      `<button data-act="window" data-id="${k}" aria-pressed="${p.window === k}">${v}</button>`).join('')}</div></div>
+    <div class="row subline"><span>${count} ${count === 1 ? 'activo' : 'activos'} · ${p.window === '24h' ? 'Últimas 24 h' : p.window === 'session' ? 'Última sesión' : windows[p.window]} · ${['24h','session'].includes(p.window) ? '5 min' : p.window === '5d' ? '15 min' : p.window === '1m' ? '30 min' : 'diario'}</span>
+      <button data-act="settings">${icon('refresh')}${p.refresh ? 'Cada ' + p.refresh + ' min' : 'Manual'}</button></div>`;
+}
+export function notice(connected,origin,diag) {
+  if (!connected) return `<div class="notice"><div class="symbol">${icon('connect')}</div>
+    <div><strong>${origin ? 'Inicia tu sesión' : 'Conexión pendiente'}</strong>
+    <p>${origin ? 'Introduce el token para volver a consultar el mercado.' : 'Conecta tu Worker para ver precios, gráficas y noticias.'}</p></div>
+    ${action('settings','Conectar','','primary')}</div>`;
+  const errors = Object.values(diag || {}).filter(x => !x.ok).map(x => describe(x.error));
+  return errors.length ? `<div class="notice warn"><span>${esc(errors.join(' · '))}</span>${action('settings','Revisar')}</div>` : '';
+}
+
+export function cardHead(a,full=false) {
+  return `<div class="row card-head">${badge(a)}<div class="identity"><div><b>${esc(a.ticker)}</b>
+    <span>${esc(a.exchange)} · ${esc(a.currency)}${['ETF','ADR'].includes(a.type) ? ' · ' + a.type : ''}</span></div>
+    <div class="company">${esc(a.name)}</div></div>
+    ${full ? '' : btn('asset','more','Opciones de ' + a.ticker,'',a.id) + btn('expand','expand','Ampliar ' + a.ticker,'',a.id)}</div>`;
+}
+
+function article(n,d,a) {
+  const source = d.entities.find(e => e.id === n.entity)?.name;
+  const tag = n.entity === a.entity ? 'Directa' : 'Vía ' + source;
+  const link = /^https?:\/\//i.test(n.url) ? `<a rel="noopener noreferrer" target="_blank" href="${esc(n.url)}">${esc(n.headline)} ${icon('arrow')}</a>` : esc(n.headline);
+  return `<div class="item"><div class="headline">${link}</div><div class="byline">
+    <span>${esc(tag)}</span> · ${esc(n.source)} · ${n.eventDate ? esc(n.eventDate) : timeLabel(n.publishedAt)}</div>
+    ${n.summary ? `<details><summary>Resumen</summary><p>${esc(n.summary)}</p></details>` : ''}</div>`;
+}
+export function feed(d,a,record,showAll,connected) {
+  const { news, events } = itemsFor(d,a,record?.feed?.entries);
+  if (!connected && !news.length && !events.length) return '';
+  const errors = [...new Set((record?.feed?.issues || []).map(describe))];
+  return `<div class="feed">
+    <div class="row"><h3>Noticias</h3>${btn('manual','add','Añadir noticia o evento','',a.id)}</div>
+    ${news.slice(0,showAll ? undefined : 2).map(n => article(n,d,a)).join('') || `<small>${record?.loadingFeed ? 'Consultando…' : 'Sin titulares disponibles'}</small>`}
+    ${news.length > 2 ? action('more-news',showAll ? 'Ver menos' : 'Ver todas (' + news.length + ')','','text',a.id) : ''}
+    <div class="events">${events.length ? '<h3>Próximos eventos</h3>' + events.slice(0,5).map(n => article(n,d,a)).join('') :
+      '<small>Sin eventos confirmados</small>'}</div>
+    ${errors.map(s => `<small class="error">${esc(s)}</small>`).join('')}</div>`;
+}
+
+export function quoteView(q) {
+  if (!q) return '';
+  const diff = valid(q.previousClose) ? q.price-q.previousClose : null;
+  const state = q.open === true ? 'Abierto' : q.open === false ? 'Cerrado' : 'Estado desconocido';
+  return `<div class="row price"><b>${num(q.price)} <small>${esc(q.currency)}</small></b>
+    <div class="${sign(diff)}">${num(diff,true)} · ${pct(change(q.previousClose,q.price))}<small>vs. cierre anterior</small></div></div>
+    <div class="quote-meta">${state} · ${quality(q)}<br>${providers[q.provider]} · ${timeLabel(q.time)}</div>
+    ${q.warning ? `<small class="error">${esc(describe(q.warning))} · alternativa de Finnhub</small>` : ''}`;
+}
+export function priceView(d,a,r,connected,full) {
+  if (!connected) return { html:`<div class="pending"><b>—</b><span>${icon('lock')}Sin datos</span></div>` };
+  const series = r?.series;
+  const { points,session } = clip(series?.points || [],d.prefs.window,a.timezone);
+  const trend = points.length > 1 ? change(points[0].close,points.at(-1).close) : null;
+  const warnings = [r?.quoteError,r?.quoteError?.fallbackError,r?.seriesError].filter(Boolean).map(describe);
+  const final = points.at(-1);
+  const latest = !r?.quote && final ? `<div class="price"><b>${num(final.close)} <small>${esc(series.currency || a.currency)}</small></b></div>` : '';
+  const html = (r?.quote ? quoteView(r.quote) : latest || '<div class="price"><b>—</b></div>') +
+    (points.length ? `<div class="row trend"><span>${session ? 'Última sesión · ' + session : 'Ventana · ' + windows[d.prefs.window]}</span>
+      <strong class="${sign(trend)}">${pct(trend)}</strong></div>
+      <div class="plot"></div>
+      <div class="quote-meta">Twelve Data · ${timeLabel(final.time, series.interval === '1day')}${quality(final) === 'Obsoleto' ? ' · obsoleto' : ''}${series.dropped ? ' · muestras incompletas' : ''}</div>` :
+      `<small class="placeholder">${r?.seriesError ? 'Histórico no disponible' : series ? 'Sin muestras en la ventana' : 'Consultando mercado…'}</small>`)
+    + warnings.map(w => `<small class="error">${esc(w)}</small>`).join('');
+  return { html, points, trend, interval:series?.interval, full };
+}
+
+export function comparison(d,assets,records,hidden,connected) {
+  const p = d.prefs;
+  const issues = new Set(), rows = [];
+  let interval;
+  for (const a of assets.filter(x => !hidden.has(x.id))) {
+    const r = records.get(a.id);
+    const label = a.ticker + ' · ' + a.mic;
+    if (!r?.series) {
+      if (r?.seriesError) issues.add(label + ' · ' + describe(r.seriesError));
+      continue;
+    }
+    interval = r.series.interval;
+    const subset = clip(r.series.points,p.window,a.timezone);
+    let points = subset.points;
+    if (subset.session) issues.add(label + ' · última sesión ' + subset.session);
+    if (p.currency !== 'local' && r.pair) {
+      if (!r.fx) {
+        issues.add(label + ' · ' + (r.fxError ? 'Sin conversión · ' + describe(r.fxError) : 'Consultando cambio…'));
+        continue;
+      }
+      points = convert(points,r.fx.points,r.factor);
+      if (points.length < subset.points.length) issues.add(label + ' · faltan cambios históricos coincidentes');
+    }
+    const result = compare(points,p.mode,interval,p.sma);
+    if (!result.length) issues.add(label + ' · sin muestras suficientes');
+    else rows.push({ id:a.id,label,color:colorFor(a.id),points:result });
+  }
+  const html = `<div class="row compare-options">
+    ${select('currency','Divisa de comparación',{ local:'Divisa local',EUR:'En EUR',USD:'En USD' },p.currency,'globe')}
+    ${p.mode === 'smooth' ? `<label>Media <input aria-label="Periodos de la media" data-pref="sma" type="number" min="2" max="50" value="${p.sma}"></label>` : ''}
+    ${btn('fit','expand','Ajustar gráfica')}</div>
+    <p class="hint">${p.mode === 'normalized' ? 'Base 0 % en la primera muestra válida de cada serie.' :
+      'Cambio entre muestras consecutivas. Se omiten los saltos intradía.'}
+      ${p.currency === 'local' ? 'En divisa local, sin conversión.' : 'Solo con cambios de la misma fecha o intervalo.'}</p>
+    <div class="legend">${assets.map(a => `<button data-act="toggle" data-id="${esc(a.id)}" aria-pressed="${!hidden.has(a.id)}">
+      <i style="background:${colorFor(a.id)}"></i>${esc(a.ticker)}<small>${esc(a.mic)}</small></button>`).join('')}</div>
+    <div class="cursor" aria-live="off"></div>
+    ${rows.length ? '<div class="plot"></div>' : `<div class="empty">${icon('bars')}${connected ? 'Sin series visibles todavía' : 'Conecta el Worker para comparar los activos'}</div>`}
+    <div class="issues">${[...issues].map(x => `<small>${esc(x)}</small>`).join('')}</div>`;
+  return { html, rows, interval };
+}
