@@ -1,4 +1,4 @@
-import { colorFor, markets, modes, providers, windows } from './config.js';
+import { availableAsset, colorFor, modes, providers, windows } from './config.js';
 import { current, instrument } from './dashboards.js';
 import { badge, icon } from './icons.js';
 import { change, clip, compare, convert, quality, timeLabel, valid } from './analytics.js';
@@ -25,7 +25,7 @@ const menus = ['network','bars','processor','car','plane','shirt','globe'];
 export function sidebar(d) {
   return `<nav><div class="row"><h3>Colecciones</h3>${btn('create','add','Crear colección')}</div>
     ${d.collections.map(c => `<button class="collection ${c.id === d.prefs.collection ? 'selected' : ''}" data-act="group" data-id="${esc(c.id)}">
-      ${icon(menus[Number(c.id.split('-')[1])] || 'folder')}<span>${esc(c.name)}</span><small>${c.assets.length}</small></button>`).join('')}
+      ${icon(menus[Number(c.id.split('-')[1])] || 'folder')}<span>${esc(c.name)}</span><small>${c.assets.filter(id => availableAsset(instrument(d,id))).length}</small></button>`).join('')}
     </nav><div class="side-actions">
     ${action('manual','Noticias y eventos','news') }
     ${action('relations','Entidades y vínculos','network')}
@@ -35,28 +35,36 @@ export function sidebar(d) {
 
 export function header(d,connected,diag) {
   const ready = connected && diag && Object.values(diag).every(x => x.ok);
-  return `<div class="brand">${btn('menu','menu','Colecciones y herramientas','mobile')}
-    <img alt="" src="./assets/mark.svg" width="36" height="36"><b>TensorThal</b><span>Stock Monitor</span>
-    </div><div class="toolbox"><button class="status ${ready ? 'online' : ''}" data-act="settings">
-    <i></i>${ready ? 'Conectado' : connected ? (diag ? 'Revisar proveedores' : 'Sesión iniciada') : 'Sin conectar'}</button>
-    ${btn('refresh','refresh','Actualizar') }
-    ${btn('theme',d.prefs.theme === 'dark' ? 'theme' : 'moon','Cambiar tema')}
-    ${btn('settings','settings','Configuración')}</div>`;
+  const state = ready ? 'Conectado' : connected ? (diag ? 'Revisar proveedores' : 'Sesión iniciada') : 'Sin conectar';
+  return `<div class="top-tools">
+    ${btn('view-options','sliders','Opciones de visualización')}
+    ${btn('refresh','refresh','Actualizar')}
+    </div><button class="dashboard-switch" data-act="menu" aria-label="Cambiar dashboard: ${esc(current(d).name)}">
+      <span>${esc(current(d).name)}</span>${icon('down')}</button>
+    <div class="top-tools top-right">
+      ${btn('add','add','Añadir activo','top-add')}
+      <button class="brand top-brand" data-act="settings" title="${state}" aria-label="Configuración · ${state}">
+        <img alt="" src="./assets/mark.svg" width="30" height="30"><b>TensorThal</b><i class="connection-dot ${ready ? 'online' : ''}"></i>
+        <span class="connection-label">${state}</span>
+      </button>
+    </div>`;
 }
 export function controls(d,count) {
   const p = d.prefs;
-  return `<div class="row heading"><div class="row title"><button class="title-button" data-act="menu"><h1>${esc(current(d).name)}</h1>${icon('down')}</button>
-    ${btn('manage','more','Gestionar colección')}</div>
-    <button class="primary" data-act="add" aria-label="Añadir activo">${icon('add')}<span>Añadir activo</span></button></div>
-    <div class="filters"><div class="selectors">
-    ${select('market','Mercado',markets,p.market,'globe')}
-    ${select('mode','Visualización',modes,p.mode,p.mode === 'cards' ? 'grid' : 'bars')}</div>
-    <div class="segments" role="group" aria-label="Ventana temporal">${Object.entries(windows).map(([k,v]) =>
-      `<button data-act="window" data-id="${k}" aria-pressed="${p.window === k}">${v}</button>`).join('')}</div></div>
-    <div class="row subline"><span>${count} ${count === 1 ? 'activo' : 'activos'} · ${p.window === '24h' ? 'Últimas 24 h' : p.window === 'session' ? 'Última sesión' : windows[p.window]} · ${['24h','session'].includes(p.window) ? '5 min' : p.window === '5d' ? '15 min' : p.window === '1m' ? '30 min' : 'diario'}</span>
-      <div class="row view-tools">${p.mode === 'cards' ? `<select class="sort-control" data-pref="sort" aria-label="Orden de tarjetas">${options({gains:'Mayor subida',losses:'Mayor caída',custom:'Orden manual'},p.sort)}</select>` : ''}
-      ${p.mode === 'cards' ? `<button class="layout-toggle" data-act="layout" aria-pressed="${p.layout === 'compact'}" title="Cambiar densidad de tarjetas">${icon('grid')}${p.layout === 'compact' ? 'Compacta' : 'Normal'}</button>` : ''}
-      <button data-act="settings">${icon('refresh')}${p.refresh ? 'Cada ' + p.refresh + ' min' : 'Manual'}</button></div><small id="rank-status" class="rank-status"></small></div>`;
+  return `<div class="filters time-controls"><div class="segments" role="group" aria-label="Ventana temporal">${Object.entries(windows).map(([k,v]) =>
+      `<button data-act="window" data-id="${k}" aria-pressed="${p.window === k}">${v}</button>`).join('')}</div>
+    ${btn('quick-mode',p.mode === 'cards' ? 'bars' : 'grid',p.mode === 'cards' ? 'Comparar rentabilidad' : 'Volver a tarjetas','quick-mode')}</div>
+    <small id="rank-status" class="rank-status" role="status"></small>`;
+}
+export function viewOptions(d) {
+  const p = d.prefs;
+  return `<div class="stack">
+    <label>Visualización<select data-pref="mode">${options(modes,p.mode)}</select></label>
+    ${p.mode === 'cards' ? `<label>Orden de tarjetas<select data-pref="sort">${options({gains:'Mayor subida',losses:'Mayor caída',custom:'Orden manual'},p.sort)}</select></label>
+    <label>Densidad<select data-pref="layout">${options({normal:'Normal',compact:'Compacta'},p.layout)}</select></label>` : ''}
+    <div class="actions">${action('manage','Gestionar colección','more')}${action('theme','Cambiar tema',p.theme === 'dark' ? 'theme' : 'moon')}</div>
+    <p class="hint">Mercados activos: EE. UU. · Nasdaq, NYSE y otras bolsas compatibles. Las cotizaciones internacionales guardadas se conservan ocultas.</p>
+    ${action('settings','Configuración y conexiones','settings')}</div>`;
 }
 export function notice(connected,origin,diag) {
   if (!connected) return `<div class="notice"><div class="symbol">${icon('connect')}</div>

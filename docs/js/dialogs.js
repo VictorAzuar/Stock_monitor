@@ -1,6 +1,6 @@
-import { action, btn, esc, options, sidebar } from './view.js';
+import { action, btn, esc, options, sidebar, viewOptions } from './view.js';
 import { current, instrument, sources } from './dashboards.js';
-import { providers, refreshOptions } from './config.js';
+import { availableAsset, providers, refreshOptions } from './config.js';
 import { describe } from './market-data.js';
 import { tabCacheEnabled } from './market-cache.js';
 import { badge, icon } from './icons.js';
@@ -41,7 +41,8 @@ export function settings(d,origin,connected,diag) {
     <a class="button" href="https://github.com/VictorAzuar/Stock_monitor/blob/main/DEPLOYMENT.md" rel="noopener noreferrer" target="_blank">Guía de conexión ${icon('arrow')}</a></div>
     </div>`,'','settings');
 }
-export function collectionMenu(d) { show('Mi panel',sidebar(d),'drawer'); }
+export function collectionMenu(d) { show('Dashboards',sidebar(d) + '<div class="section">' + action('manage','Gestionar colección','more') + '</div>','drawer'); }
+export function displayOptions(d) { show('Visualización',viewOptions(d),'','view-options'); }
 export function manage(d) {
   const c = current(d);
   show('Gestionar colección',`<form id="rename"><label>Nombre<input name="name" value="${esc(c.name)}" required maxlength="64"></label>
@@ -51,7 +52,7 @@ export function manage(d) {
     ${d.collections.length > 1 ? action('remove-group','Eliminar colección','','danger') : ''}</div>
     <div class="section"><h3>Orden de tarjetas</h3>${c.assets.map((id,i) => {
       const a = instrument(d,id);
-      return `<div class="order">${badge(a)}<span>${esc(a.ticker)} · ${esc(a.exchange)}</span>
+      return `<div class="order">${badge(a)}<span>${esc(a.ticker)} · ${esc(a.exchange)}${availableAsset(a) ? '' : ' · Oculto'}</span>
         ${i ? btn('up','down','Subir ' + a.ticker,'up',id) : ''}
         ${i < c.assets.length-1 ? btn('down','down','Bajar ' + a.ticker,'',id) : ''}</div>`;
     }).join('') || '<p>La colección está vacía.</p>'}</div>`);
@@ -63,13 +64,13 @@ export function collectionForm(d,copy) {
 }
 export function searchForm(connected) {
   show('Añadir activo',`<form id="search"><label>Empresa o ticker<input name="q" type="search" autofocus placeholder="Buscar por nombre o símbolo" maxlength="60"></label>
-    ${connected ? submit('Buscar también en Twelve Data') : '<p class="hint">Catálogo local. Conecta el Worker para ampliar la búsqueda.</p>'}</form>
+    ${connected ? submit('Buscar en Twelve Data') : '<p class="hint">Catálogo local de EE. UU. Conecta el Worker para verificar cobertura.</p>'}</form>
     <div class="results" id="results"></div>`,'','search');
 }
 export function searchResults(d,query,remote) {
   const q = query.trim().toLocaleLowerCase();
-  const local = d.instruments.filter(a => [a.name,a.ticker,a.exchange,a.mic].some(t => t.toLocaleLowerCase().includes(q)));
-  const merged = [...new Map([...remote,...local].map(a => [a.id,a])).values()];
+  const local = d.instruments.filter(a => availableAsset(a) && [a.name,a.ticker,a.exchange,a.mic].some(t => t.toLocaleLowerCase().includes(q)));
+  const merged = [...new Map([...remote.filter(availableAsset),...local].map(a => [a.id,a])).values()];
   return merged.map(a => {
     const included = current(d).assets.includes(a.id);
     return `<button class="result" type="button" data-act="include" data-id="${esc(a.id)}" ${included ? 'disabled' : ''}>

@@ -24,7 +24,7 @@ const cursorDate = (t,daily) => new Date(t*1000).toLocaleString('es-ES',daily
 const cursorValue = (x,percent,currency) => x.toLocaleString('es-ES',{ minimumFractionDigits:2,
   maximumFractionDigits:Math.abs(x) < 1 && x ? 4 : 2 }) + (percent ? '%' : currency ? ' ' + currency : '');
 
-export function draw(node, rows, { interactive=false, scrub=false, compact=false, percent=false, interval, currency, onCursor }={}) {
+export function draw(node, rows, { interactive=false, scrub=false, full=false, compact=false, percent=false, interval, currency, onCursor }={}) {
   dispose(node);
   const css = getComputedStyle(document.documentElement);
   const color = key => css.getPropertyValue('--' + key).trim();
@@ -38,10 +38,10 @@ export function draw(node, rows, { interactive=false, scrub=false, compact=false
   const intradayAxis = !daily && span <= 36*3600;
   const chart = createChart(node, {
     autoSize:true,
-    layout:{ background:{ color:'transparent' }, textColor:color('muted'), fontSize:compact ? 9 : 11,
+    layout:{ background:{ color:'transparent' }, textColor:color('muted'), fontSize:compact ? 9 : full ? 13 : 11,
       fontFamily:'system-ui, sans-serif', attributionLogo:false },
     grid:{ vertLines:{ visible:false }, horzLines:{ color:color('edge'), style:LineStyle.Dotted } },
-    crosshair:{ mode:CrosshairMode.Magnet, vertLine:{ visible:interactive || scrub, labelVisible:interactive },
+    crosshair:{ mode:CrosshairMode.Magnet, vertLine:{ visible:interactive || scrub, labelVisible:interactive || full },
       horzLine:{ visible:interactive, labelVisible:interactive } },
     rightPriceScale:{ visible:true, borderVisible:false, scaleMargins:{ top:0.1,bottom:0.1 } },
     timeScale:{ visible:true, timeVisible:intradayAxis, secondsVisible:false, borderVisible:false,
@@ -108,9 +108,9 @@ export function draw(node, rows, { interactive=false, scrub=false, compact=false
   chart.timeScale().fitContent();
   if (scrub && series.length) {
     // The card is a scrub surface: horizontal drags select actual samples;
-    // vertical gestures still scroll the page. Zoom/pan remain in expanded view.
+    // Vertical gestures scroll the page on cards; full view defaults to scrubbing.
     const layer = document.createElement('div');
-    layer.className = 'scrub-layer';
+    layer.className = 'scrub-layer' + (full ? ' full-scrub' : '');
     layer.setAttribute('aria-hidden','true');
     node.append(layer);
     const [s,label,values] = series[0];

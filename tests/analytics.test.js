@@ -4,7 +4,7 @@ import { normalized, delta, smooth, align, clip, change, quality, convert, start
 import { newDashboard, validate, current, createCollection, move, instrument, sources } from '../docs/js/dashboards.js';
 import { save,load,workerOrigin,csv } from '../docs/js/storage.js';
 import { dedupe } from '../docs/js/news.js';
-import { inMarket } from '../docs/js/config.js';
+import { inMarket, availableAsset, noProviderCoverage } from '../docs/js/config.js';
 
 const rows = [100,125,100,150].map((close,i) => ({ time:300*i, close }));
 const stamp = date => Date.parse(date)/1000;
@@ -116,4 +116,26 @@ test('new and previously saved dashboards default to descending performance and 
   assert.equal(validate(d).prefs.sort,'gains');
   d.prefs.sort='custom';
   assert.equal(validate(d).prefs.sort,'custom');
+});
+
+test('US scope keeps Nasdaq and NYSE listings visible without deleting international holdings',() => {
+  const d=newDashboard();
+  assert.ok(availableAsset(instrument(d,'XNAS:NVDA')));
+  assert.ok(availableAsset(instrument(d,'XNYS:TM')));
+  assert.ok(availableAsset(instrument(d,'ARCX:SPY')));
+  assert.ok(!availableAsset(instrument(d,'XETR:NVD')));
+  assert.ok(!availableAsset(instrument(d,'XAMS:ASML')));
+  current(d).assets.push('XETR:NVD');
+  const restored=validate(d);
+  assert.ok(current(restored).assets.includes('XETR:NVD'));
+  assert.ok(!current(restored).assets.map(id=>instrument(restored,id)).filter(availableAsset).some(a=>a.mic==='XETR'));
+});
+
+test('coverage removal needs both historical and quote failures, never a quota or stale sample',() => {
+  const no={code:'NO_COVERAGE'};
+  assert.ok(noProviderCoverage({seriesError:no,quoteError:{...no,fallbackError:no}}));
+  assert.ok(!noProviderCoverage({seriesError:no,quoteError:{code:'RATE_LIMIT'}}));
+  assert.ok(!noProviderCoverage({seriesError:{code:'DAILY_LIMIT'},quoteError:no}));
+  assert.ok(!noProviderCoverage({seriesError:no,quoteError:{...no,fallbackError:{code:'NETWORK'}}}));
+  assert.ok(!noProviderCoverage({seriesError:no,quoteError:no,quote:{price:10}}));
 });

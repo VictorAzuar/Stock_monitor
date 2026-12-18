@@ -1,5 +1,12 @@
 # Cambios
 
+## Panel compacto y cursor a pantalla completa · 18 de diciembre de 2026
+
+- Cabecera única con selector de dashboard, añadir activo, actualización y acceso a configuración. El selector temporal queda encima de las tarjetas; los controles de orden, densidad y comparación se agrupan en Visualización.
+- Pantalla completa con cursor de precio y fecha por deslizamiento; ambos ejes permanecen visibles. Zoom y desplazamiento se activan de forma explícita.
+- Catálogo y tarjetas limitados provisionalmente a cotizaciones estadounidenses en USD (Nasdaq, NYSE y otros MIC estadounidenses compatibles). Se conservan las listas internacionales previas sin consultarlas.
+- Verificación del histórico al seleccionar un activo conectado, sin barridos masivos ni cambios en credenciales o límites. Las tarjetas sin cotización ni histórico y con rechazo explícito de cobertura se ocultan durante la ventana actual; actualizar vuelve a comprobarlas. Los fallos temporales no eliminan datos del usuario.
+
 ## Orden por rentabilidad · 18 de diciembre de 2026
 
 - Tarjetas ordenadas por mayor subida de forma predeterminada, con opciones de mayor caída y orden manual persistente. El cálculo usa el porcentaje de la ventana temporal seleccionada, sin convertir divisas ni confundir datos ausentes con cero.

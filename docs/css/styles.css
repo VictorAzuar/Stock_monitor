@@ -359,3 +359,48 @@ input[type=checkbox] { accent-color:var(--accent); width:18px; height:18px; min-
   font-size:12px; font-family:inherit }
 .rank-status { color:var(--muted); font-size:10px; white-space:nowrap; flex-basis:100% }
 .rank-status:empty { display:none }
+
+/* Compact monitor header: the dashboard name lives alongside its primary actions. */
+#top { display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:5px }
+.top-tools { display:flex; align-items:center; gap:2px; min-width:0 }
+.top-tools button.icon { width:36px; min-height:40px }
+.dashboard-switch { min-width:0; justify-self:center; max-width:100%; min-height:40px;
+  padding:0 6px; background:none; border:0; font-size:clamp(14px,3.8vw,22px); letter-spacing:-.03em; gap:4px }
+.dashboard-switch span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0 }
+.dashboard-switch svg { width:15px; color:var(--muted) }
+.top-right { justify-content:flex-end }
+.top-tools .top-add { color:var(--accent); background:var(--active); border-radius:9px }
+.top-brand { display:flex; position:relative; border:0; background:none; padding:3px 0 3px 4px; min-height:40px;
+  gap:4px; color:var(--ink); letter-spacing:-.045em; font-size:15px; white-space:nowrap }
+.top-brand img { margin:0; width:27px; height:27px; border-radius:7px }
+.top-brand b { display:none }
+.top-brand .connection-label { display:none }
+.connection-dot { width:7px; height:7px; background:var(--amber); border-radius:50%; position:absolute; left:25px; bottom:5px; box-shadow:0 0 0 2px var(--bg) }
+.connection-dot.online { background:var(--green) }
+main { padding-top:9px }
+.time-controls { display:flex; flex-wrap:nowrap; gap:5px; margin-bottom:8px }
+.time-controls .segments { width:auto; flex:1; min-width:0 }
+.time-controls .segments button { flex:1 1 0; min-width:0; padding-inline:1px }
+.time-controls .quick-mode { border:1px solid var(--edge); border-radius:9px; width:36px; min-height:42px; color:var(--muted) }
+#rank-status:not(:empty) { display:block; margin:-4px 0 5px }
+.expanded-tools { flex:none; gap:4px }
+.expanded-tools button:not(.icon) { min-height:36px; padding:5px 12px; font-size:12px }
+.expanded-tools [aria-pressed=true] { color:var(--accent); border-color:var(--accent) }
+.full-scrub { touch-action:none }
+.full .plot-readout strong { font-size:21px }
+.full .plot-readout small { font-size:12px }
+@media (min-width:390px) { .top-brand b { display:inline } }
+@media (min-width:640px) {
+  .top-brand { font-size:18px; gap:7px }
+  .top-brand .connection-label { display:block; font-size:11px; color:var(--muted); letter-spacing:0 }
+  .top-brand img { width:32px; height:32px }
+  .connection-dot { left:30px }
+  .top-tools { gap:7px }
+  .top-tools button.icon { width:40px }
+  .time-controls { margin-bottom:10px }
+}
+@media (max-width:359px) {
+  #top { padding-inline:8px }
+  .top-tools button.icon { width:32px }
+  .time-controls .quick-mode { width:32px }
+}

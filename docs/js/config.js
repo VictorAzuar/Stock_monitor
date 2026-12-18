@@ -3,7 +3,16 @@ export const windows = { '24h': '24 h', session: 'Sesión', '5d': '5 d', '1m': '
 export const modes = { cards: 'Tarjetas', normalized: 'Rentabilidad', delta: 'Delta', smooth: 'Delta suavizada' };
 export const markets = { all: 'Todos los mercados', US: 'Estados Unidos', EU: 'Europa', DE: 'Alemania · Xetra', ES: 'España · BME', UK: 'Reino Unido', AS: 'Asia' };
 export const refreshOptions = [0, 5, 15, 30, 60];
-export const us = mic => ['XNAS','XNYS','ARCX','XASE','BATS'].includes(mic);
+export const us = mic => ['XNAS','XNYS','XNGS','XNMS','XNCM','ARCX','XASE','BATS'].includes(mic);
+// US-focused catalog; other listings remain in saved panels.
+export const availableAsset = a => Boolean(a && us(a.mic) && a.currency === 'USD');
+// Only hide a loaded card when neither endpoint offers data; a temporary
+// failure, missing API key, or unsupported historical interval alone is not proof.
+export function noProviderCoverage(record) {
+  const absent = error => ['NO_COVERAGE','PLAN_OR_PERMISSION','NO_QUOTE','NO_SERIES'].includes(error?.code);
+  return Boolean(record && !record.series && !record.quote && absent(record.seriesError)
+    && absent(record.quoteError) && (!record.quoteError.fallbackError || absent(record.quoteError.fallbackError)));
+}
 export const providers = { td: 'Twelve Data', fh: 'Finnhub', manual: 'Manual', app: 'Worker' };
 export function inMarket(a, market) {
   switch (market) {

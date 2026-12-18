@@ -1,4 +1,4 @@
-import { inMarket } from './config.js';
+import { availableAsset, noProviderCoverage } from './config.js';
 import { current, instrument, addInstrument, createCollection, newDashboard, move, validate } from './dashboards.js';
 import { load, save, snapshot, download, csv, workerOrigin, endpointKey, rememberKey } from './storage.js';
 import { align, clip, isoDate, quality, seconds, rankAssets } from './analytics.js';
@@ -14,9 +14,11 @@ const { modal, show } = dialogs;
 const board = $('#board');
 let d, origin = '', session = null, diag = null, epoch = 0, auto, toastTimer, frame;
 let assets = [], observer, remote = [], selected, compareChart, expanded;
+let expandedZoom=false;
 let rankFrame=0, rankScan=null, rankTouch=new Set();
 const hidden = new Set(), more = new Set(), records = new Map(), cards = new Map(), visible = new Set();
 const retries = new Map();
+const unavailable = new Set();
 
 function toast(message) {
   clearTimeout(toastTimer);
@@ -68,7 +70,7 @@ function render() {
   dispose(board);
   cards.clear();
   const p = d.prefs;
-  assets = current(d).assets.map(id => instrument(d,id)).filter(a => inMarket(a,p.market));
+  assets = current(d).assets.map(id => instrument(d,id)).filter(a => availableAsset(a) && !unavailable.has(a.id));
   document.documentElement.dataset.theme = p.theme;
   $('meta[name=theme-color]').content = p.theme === 'dark' ? '#0b0f15' : '#f3f6fa';
   $('#top').innerHTML = header(d,!!session,diag);
@@ -78,8 +80,8 @@ function render() {
   board.className = p.mode === 'cards' ? 'grid' + (p.layout === 'compact' ? ' compact' : '') : 'compare';
   board.replaceChildren();
   if (!assets.length) {
-    board.innerHTML = `<div class="empty"><b>${current(d).assets.length ? 'Sin activos en este mercado' : 'Colección vacía'}</b>
-      ${current(d).assets.length ? action('all','Ver todos los mercados') : action('add','Añadir activo','add','primary')}</div>`;
+    board.innerHTML = `<div class="empty"><b>${current(d).assets.some(id=>unavailable.has(id)) ? 'Sin activos con cobertura en esta ventana' : current(d).assets.length ? 'Sin activos de EE. UU. en esta colección' : 'Colección vacía'}</b>
+      ${action('add','Añadir activo','add','primary')}</div>`;
   } else if (p.mode === 'cards') {
     observer = new IntersectionObserver(entries => {
       for (const entry of entries) {
@@ -158,6 +160,7 @@ function startRankScan() {
   (async()=>{
     for (const a of assets) {
       if (!active()) return;
+      if (unavailable.has(a.id)) continue;
       for (let attempt=0;attempt<4;attempt++) {
         if (!active()) return;
         const old=records.get(a.id);
@@ -207,7 +210,7 @@ function paintPrice(node,a,r,full=false) {
   if (!view.points?.length) return;
   const color = getComputedStyle(document.documentElement).getPropertyValue(view.trend < 0 ? '--red' : view.trend > 0 ? '--green' : '--accent').trim();
   const rows = [{ label:a.ticker,color,points:view.points.map(p => ({ time:p.time,value:p.close })) }];
-  const chart = draw(target.querySelector('.plot'),rows,{ interactive:full,scrub:!full,
+  const chart = draw(target.querySelector('.plot'),rows,{ interactive:full && expandedZoom,scrub:!full || !expandedZoom,full,
     compact:!full && d.prefs.layout === 'compact',interval:view.interval,currency:view.currency,
     onCursor:s => { const out = full ? modal.querySelector('.cursor') : target.querySelector('.cursor');
       if (out) out.textContent=s; } });
@@ -246,8 +249,9 @@ function plotComparison() {
 }
 function expand(a) {
   expanded = a.id;
-  show(a.name,`${cardHead(a,true)}<div class="row"><div class="cursor"></div>${btn('fit','expand','Ajustar gráfica')}</div>
-    <div class="body"></div><p class="hint">${session ? 'Pellizca para ampliar. Mantén pulsado para consultar una muestra.' : 'Conecta el Worker para consultar el histórico.'}</p>
+  expandedZoom=false;
+  show(a.name,`${cardHead(a,true)}<div class="row"><div class="cursor"></div><div class="row expanded-tools"><button data-act="chart-zoom" aria-pressed="false">Zoom</button>${btn('fit','expand','Ajustar gráfica')}</div></div>
+    <div class="body"></div><p class="hint">${session ? 'Desliza el dedo para consultar precio y fecha. Activa Zoom para ampliar o mover la gráfica.' : 'Conecta el Worker para consultar el histórico.'}</p>
     ${session ? '' : action('settings','Conectar','','primary')}`,'full','expanded');
   paintPrice(modal,a,records.get(a.id),true);
   if (!records.has(a.id) || records.get(a.id).rankOnly) fetchCard(a);
@@ -266,7 +270,7 @@ function retry(a,error,attempt) {
 
 function fetchCard(a,attempt=0) {
   const api = session, run = epoch;
-  if (!api || !a || document.hidden || records.get(a.id)?.busy) return;
+  if (!api || !a || unavailable.has(a.id) || document.hidden || records.get(a.id)?.busy) return;
   const p = { ...d.prefs };
   const showCard = p.mode === 'cards';
   const previous = records.get(a.id);
@@ -324,6 +328,17 @@ function fetchCard(a,attempt=0) {
   Promise.allSettled(tasks).then(() => {
     record.busy=false;
     if (!active()) return;
+    if (showCard && noProviderCoverage(record)) {
+      unavailable.add(a.id);
+      if (expanded===a.id) modal.close();
+      const node=cards.get(a.id);
+      if (node) { observer?.unobserve(node); dispose(node); node.remove(); }
+      cards.delete(a.id); visible.delete(a.id); assets=assets.filter(x=>x.id!==a.id);
+      if (!assets.length) { board.innerHTML='<div class="empty"><b>Sin activos con cobertura en esta ventana</b>'+action('refresh','Volver a comprobar','refresh')+'</div>'; }
+      toast(a.ticker+' oculto: sin cobertura de precio e histórico. Actualiza para volver a comprobar.');
+      scheduleOrder();
+      return;
+    }
     const limits = [record.seriesError,record.fxError,record.quoteError,record.quoteError?.fallbackError,
       ...(record.feed?.issues || [])].filter(limited);
     if (limits.length) retry(a,limits.reduce((a,b) => (a.retryAfter || 0) >= (b.retryAfter || 0) ? a : b),attempt);
@@ -345,7 +360,7 @@ async function connect(form,values) {
   }
   if (!modal.open || !form.isConnected) { candidate.close(); return; }
   session?.close();
-  session = candidate; origin = candidate.origin; diag = next;
+  unavailable.clear(); session = candidate; origin = candidate.origin; diag = next;
   session.useTabCache(tabCacheEnabled());
   try {
     localStorage.setItem(endpointKey,origin);
@@ -358,6 +373,7 @@ async function connect(form,values) {
   if (!Object.values(diag).every(x => x.ok)) dialogs.settings(d,origin,true,diag);
 }
 function include(row,entity) {
+  unavailable.delete(row.id);
   addInstrument(d,row,entity);
   d.prefs.market = 'all';
   saveRender();
@@ -398,6 +414,19 @@ async function click(act,id) {
   const a = instrument(d,id);
   const c = current(d);
   switch (act) {
+    case 'view-options': return dialogs.displayOptions(d);
+    case 'quick-mode': d.prefs.mode = d.prefs.mode === 'cards' ? 'normalized' : 'cards'; break;
+    case 'chart-zoom': {
+      if (!expanded || modal.dataset.kind !== 'expanded') return;
+      const range=compareChart?.timeScale().getVisibleLogicalRange();
+      expandedZoom = !expandedZoom;
+      const button=modal.querySelector('[data-act=chart-zoom]');
+      button.setAttribute('aria-pressed',String(expandedZoom));
+      button.textContent=expandedZoom?'Cursor':'Zoom';
+      paintPrice(modal,instrument(d,expanded),records.get(expanded),true);
+      if (range) compareChart?.timeScale().setVisibleLogicalRange(range);
+      return;
+    }
     case 'menu': return dialogs.collectionMenu(d);
     case 'settings': return dialogs.settings(d,origin,!!session,diag);
     case 'close': return modal.close();
@@ -416,17 +445,19 @@ async function click(act,id) {
     case 'logout': {
       const currentSession = session;
       try { localStorage.removeItem(rememberKey); } catch { /* Attempt cookie removal regardless. */ }
-      currentSession.clearTabCache(); currentSession.close(); session=null; diag=null; remote=[]; selected=null; modal.close(); render();
+      currentSession.clearTabCache(); currentSession.close(); session=null; diag=null; unavailable.clear(); remote=[]; selected=null; modal.close(); render();
       try { await currentSession.forget(); }
       catch { toast('Sesión cerrada localmente. No se pudo borrar la cookie del Worker.'); }
       return;
     }
     case 'refresh':
       if (!session) return dialogs.settings(d,origin,false);
-      refresh(); return toast('Actualizando activos visibles…');
+      if (unavailable.size) { unavailable.clear(); render(); }
+      else refresh();
+      return toast('Actualizando activos visibles…');
     case 'theme': d.prefs.theme = d.prefs.theme === 'dark' ? 'light' : 'dark'; break;
     case 'group': d.prefs.collection = id; hidden.clear(); break;
-    case 'window': d.prefs.window = id; break;
+    case 'window': unavailable.clear(); d.prefs.window = id; break;
     case 'all': d.prefs.market = 'all'; break;
     case 'create': return dialogs.collectionForm(d,false);
     case 'duplicate': return dialogs.collectionForm(d,true);
@@ -446,10 +477,27 @@ async function click(act,id) {
     case 'add':
       remote=[]; dialogs.searchForm(!!session);
       $('#results').innerHTML=dialogs.searchResults(d,'',remote); return;
-    case 'include':
+    case 'include': {
+      const row=a || remote.find(x => x.id === id);
+      if (!availableAsset(row)) return;
+      const api=session;
+      const form=$('#search');
+      // Metadata is not evidence that the subscribed plan includes history.
+      // Probe just the selected instrument, reusing cached history and existing limits.
+      if (api) {
+        try { await api.series(row.id,d.prefs.window); }
+        catch (e) {
+          if (api !== session || !form?.isConnected) return;
+          if (['NO_COVERAGE','PLAN_OR_PERMISSION','NO_SERIES','INSTRUMENT_MISMATCH'].includes(e.code))
+            return report('No se pudo verificar el histórico de '+row.ticker+' en esta ventana: '+describe(e));
+          return report('No se pudo comprobar la cobertura. '+describe(e)+'. Inténtalo más tarde.');
+        }
+      }
+      if (api !== session || !form?.isConnected) return;
       if (a) return include(a);
-      selected=remote.find(x => x.id === id);
+      selected=row;
       return dialogs.entityForm(d,selected);
+    }
     case 'asset': return dialogs.assetForm(d,a,!!session);
     case 'metadata': {
       const target = $('#metadata');
@@ -532,8 +580,8 @@ modal.addEventListener('submit',async e => {
         if (!session || !v.q.trim()) return;
         const rows=await session.search(v.q.trim());
         if (!form.isConnected || form.elements.q.value !== v.q) return;
-        remote=rows;
-        $('#results').innerHTML=dialogs.searchResults(d,v.q,rows); return;
+        remote=rows.filter(availableAsset);
+        $('#results').innerHTML=dialogs.searchResults(d,v.q,remote); return;
       }
       case 'issuer': return include(selected,v.entity);
       case 'create':
@@ -577,7 +625,15 @@ document.addEventListener('change',async e => {
   }
   const pref=t.dataset.pref;
   if (!pref) return;
+  if (pref === 'market') return;
   d.prefs[pref]=pref === 'sma' ? Math.min(50,Math.max(2,Math.round(+t.value))) : pref === 'refresh' ? +t.value : t.value;
+  if (pref === 'layout') {
+    d.prefs.layout = t.value === 'compact' ? 'compact' : 'normal';
+    board.classList.toggle('compact',d.prefs.layout === 'compact');
+    persist(); modal.close();
+    for (const asset of assets) paint(asset);
+    return;
+  }
   if (pref === 'sort') {
     if (!['gains','losses','custom'].includes(d.prefs.sort)) d.prefs.sort='gains';
     persist();
