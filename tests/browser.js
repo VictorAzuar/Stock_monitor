@@ -130,6 +130,7 @@ try {
     await route.fulfill({ status:res.status, headers:Object.fromEntries(res.headers), body:await res.text() });
   });
   await act('settings','#connection');
+  await act('admin-login','#modal');
   const login=async token => {
     await page.fill('[name=origin]',worker);
     await page.fill('[name=token]',token);
@@ -148,6 +149,49 @@ try {
   const invitation=new URL(invite);
   assert.match(new URLSearchParams(invitation.hash.slice(1)).get('invite'),/^guest_[a-f0-9]{64}$/);
   assert.ok(!invite.includes(testToken));
+  // An invited user is never shown owner credentials, even without market keys.
+  await page.check('#guests-enable [name=confirm]');
+  await page.tap('#guests-enable button[type=submit]');
+  await page.getByText('Habilitados',{exact:true}).waitFor();
+  const guestPage=await browser.newPage({isMobile:true,hasTouch:true,locale:'es-ES'});
+  try {
+    await guestPage.route(worker + '/**',async route=>{
+      const req=route.request(),headers=await req.allHeaders();
+      const res=await edge.dispatchFetch(req.url(),{headers,method:req.method(),...(req.postData()?{body:req.postData()}:{})});
+      await route.fulfill({status:res.status,headers:Object.fromEntries(res.headers),body:await res.text()});
+    });
+    await guestPage.goto(invite);
+    await guestPage.waitForSelector('#invite-login');
+    assert.equal(await guestPage.locator('#modal [name=token],#modal [name=origin]').count(),0);
+    assert.equal(new URL(guestPage.url()).hash,'');
+    await guestPage.tap('#invite-login button[type=submit]');
+    await guestPage.waitForSelector('#modal',{state:'hidden'});
+    const guestSettings=async()=>{
+      await guestPage.tap('#top [data-act=settings]');
+      await guestPage.getByText('Usuario invitado',{exact:true}).waitFor();
+      assert.equal(await guestPage.locator('#modal [name=token],#modal [name=origin],#modal [data-act=admin-login],#modal [data-act=guests],#modal [data-act=diagnose],#diagnostics').count(),0);
+      assert.equal(await guestPage.locator('#modal [data-pref=refresh],#modal [data-act=transfer]').count(),2);
+    };
+    await guestSettings();
+    assert.equal(await guestPage.locator('#modal [data-act=logout]').count(),1);
+    // Migrate an already remembered guest without a stored role hint.
+    await guestPage.evaluate(()=>localStorage.removeItem('tensorthal.stock.v1.last-role'));
+    await guestPage.reload();
+    await guestPage.getByRole('button',{name:'Configuración · Sesión iniciada'}).waitFor();
+    await guestSettings();
+    await guestPage.tap('#modal [data-act=logout]');
+    await guestPage.waitForFunction(()=>!localStorage.getItem('tensorthal.stock.v1.remember-origin'));
+    await guestPage.reload();
+    await guestSettings();
+    assert.equal(await guestPage.locator('#modal [data-act=logout]').count(),0);
+    assert.match(await guestPage.locator('#modal').innerText(),/Abre tu enlace privado/);
+    await guestPage.goto(invite);
+    await guestPage.waitForSelector('#invite-login');
+    assert.equal(await guestPage.locator('#modal [name=token]').count(),0);
+  } finally {await guestPage.close();}
+  await page.tap('#modal [data-act=guests-disable]');
+  await page.getByText('Desactivados',{exact:true}).waitFor();
+
   page.once('dialog',d=>d.accept());
   await act('guest-revoke','#modal');
   await page.getByText('No hay invitados.').waitFor();
@@ -165,6 +209,7 @@ try {
   await page.getByText('Inicia tu sesión').waitFor();
   // The remember option is explicit; the signed cookie is not readable by JS.
   await act('settings','#connection');
+  await act('admin-login','#modal');
   await page.check('[name=remember]');
   await login(testToken);
   await page.waitForSelector('#diagnostics .error');
@@ -195,7 +240,7 @@ try {
     if (req.method()==='OPTIONS') return route.fulfill({ status:204,headers });
     const asset=url.searchParams.get('asset');
     marketCalls.push(path);
-    const data=path.endsWith('/diagnostics') ? { td:{configured:true,ok:true},fh:{configured:true,ok:true} }
+    const data=path.endsWith('/access') ? {role:'owner'} : path.endsWith('/diagnostics') ? { td:{configured:true,ok:true},fh:{configured:true,ok:true} }
       : path.endsWith('/series') ? { asset,provider:'td',currency:'USD',interval:'30min',timeKind:'utc',retrievedAt:end,points:mockPoints.map((p,i)=>({...p,close:120+i*(asset==='XNAS:NVDA'?0.04:asset==='XNAS:AMD'?-0.04:0.01)})) }
       : path.endsWith('/quotes') ? url.searchParams.get('assets').split(',').map(asset => ({
           asset,provider:'td',currency:'USD',price:130,previousClose:128,time:end,open:true }))
@@ -206,6 +251,7 @@ try {
   });
   await page.tap('[data-act=window][data-id="1m"]');
   await act('settings','#connection');
+  await act('admin-login','#modal');
   await login(testToken);
   await page.waitForSelector('.card .plot canvas');
   const customOrder=await page.locator('#board .card').evaluateAll(nodes=>nodes.map(n=>n.dataset.id));

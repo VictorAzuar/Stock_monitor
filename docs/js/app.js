@@ -2,7 +2,7 @@ import { calendarView, calendarTargets, fetchCalendar, shiftCalendar, shiftPerio
 import { applyAppearance, allStyles, selectedStyle, classicStyle, validStyle, normalizeStyle, saveCustomStyle } from './appearance.js';
 import { availableAsset, noProviderCoverage, setMode, toggleMode } from './config.js';
 import { current, instrument, addInstrument, createCollection, newDashboard, move, validate } from './dashboards.js';
-import { load, save, snapshot, download, csv, workerOrigin, endpointKey, rememberKey } from './storage.js';
+import { load, save, snapshot, download, csv, workerOrigin, endpointKey, rememberKey, roleKey } from './storage.js';
 import { align, clip, isoDate, quality, seconds, rankAssets } from './analytics.js';
 import { Session, describe } from './market-data.js';
 import { tabCacheEnabled, setTabCachePreference, TabMarketCache } from './market-cache.js';
@@ -24,6 +24,17 @@ const unavailable = new Set();
 const calendarRecords=new Map();
 let calendarAnchor=today(), calendarPinch=null, calendarExpanded=false, calendarScrollTimer, calendarSwiping=false, calendarDeferred=false;
 let previousMode;
+let roleHint='unknown', restoring=false, pendingInvite=null, adminEntry=false;
+const isOwner=()=>session?.role==='owner';
+const guestView=()=>session?.role==='guest'||(!isOwner()&&roleHint==='guest');
+function rememberRole(role) {
+  if(!['owner','guest'].includes(role))return;
+  roleHint=role;
+  try {localStorage.setItem(roleKey,role);}catch{/* Presentation only. */}
+}
+function openSettings() {return dialogs.settings(d,!!session,diag,session?.role,roleHint,restoring);}
+function requireOwner() {if(!isOwner())throw Error('Esta opción está reservada al administrador.');}
+function requireAdminLogin() {if((guestView()&&!adminEntry)||restoring||session&&!isOwner())throw Error('Acceso de administración no disponible.');}
 
 function toast(message) {
   clearTimeout(toastTimer);
@@ -41,6 +52,9 @@ try {
   d = load();
   const url = localStorage.getItem(endpointKey);
   if (url) origin = workerOrigin(url);
+  const lastRole=localStorage.getItem(roleKey);
+  if(['owner','guest'].includes(lastRole))roleHint=lastRole;
+  restoring=Boolean(origin&&localStorage.getItem(rememberKey)===origin);
 } catch {
   try { d = validate(await snapshot()); }
   catch { d = newDashboard(); }
@@ -113,10 +127,10 @@ function render() {
   previousMode=p.mode;
   assets = current(d).assets.map(id => instrument(d,id)).filter(a => availableAsset(a) && (p.mode==='calendar'||!unavailable.has(a.id)));
   setAppearance();
-  $('#top').innerHTML = header(d,!!session,diag);
+  $('#top').innerHTML = header(d,!!session,diag,isOwner());
   $('#rail').innerHTML = sidebar(d);
   $('#controls').innerHTML = controls(d,assets.length);
-  $('#connection').innerHTML = notice(!!session,origin,diag);
+  $('#connection').innerHTML = notice(!!session,origin,diag,guestView(),isOwner());
   board.className = p.mode === 'cards' ? 'grid' + (p.layout === 'compact' ? ' compact' : '') : p.mode==='calendar'?'calendar-board':'compare';
   board.replaceChildren();
   if (!assets.length) {
@@ -359,7 +373,7 @@ function expand(a) {
   expanded = a.id;
   expandedZoom=false;
   show(a.name,`${cardHead(a,true)}<div class="row"><div class="cursor"></div><div class="row expanded-tools"><button data-act="chart-zoom" aria-pressed="false">Zoom</button>${btn('fit','expand','Ajustar gráfica')}</div></div>
-    <div class="body"></div><p class="hint">${session ? 'Desliza el dedo para consultar precio y fecha. Activa Zoom para ampliar o mover la gráfica.' : 'Conecta el Worker para consultar el histórico.'}</p>
+    <div class="body"></div><p class="hint">${session ? 'Desliza el dedo para consultar precio y fecha. Activa Zoom para ampliar o mover la gráfica.' : 'Inicia sesión para consultar el histórico.'}</p>
     ${session ? '' : action('settings','Conectar','','primary')}`,'full','expanded');
   paintPrice(modal,a,records.get(a.id),true);
   if (!records.has(a.id) || records.get(a.id).rankOnly) fetchCard(a);
@@ -456,7 +470,7 @@ async function connect(form,values) {
   let candidate;
   try { candidate = new Session(values.origin.trim(),values.token); }
   catch { throw Error('Usa la URL HTTPS de stock-monitor-api en workers.dev, sin rutas ni parámetros.'); }
-  if(modal.dataset.kind!=='invite')form.elements.token.value='';
+  if(form.elements.token)form.elements.token.value='';
   const next = await candidate.diagnostics().catch(e => { candidate.close(); throw e; });
   await candidate.identify();
   if (!modal.open || !form.isConnected) { candidate.close(); return; }
@@ -470,6 +484,7 @@ async function connect(form,values) {
   if (!modal.open || !form.isConnected) { candidate.close(); return; }
   session?.close();
   unavailable.clear(); session = candidate; origin = candidate.origin; diag = next;
+  rememberRole(candidate.role); pendingInvite=null; adminEntry=false;
   session.useTabCache(tabCacheEnabled());
   try {
     localStorage.setItem(endpointKey,origin);
@@ -479,7 +494,7 @@ async function connect(form,values) {
   modal.close(); render();
   if (values.remember === 'yes' && !remembered) toast('El navegador no pudo recordar la sesión. Puedes seguir usando el monitor.');
   else if (Object.values(diag).every(x => x.ok)) toast(remembered ? 'Sesión recordada durante 30 días.' : 'Twelve Data y Finnhub verificados.');
-  if (!Object.values(diag).every(x => x.ok)) dialogs.settings(d,origin,true,diag,session?.role);
+  if (isOwner() && !Object.values(diag).every(x => x.ok)) openSettings();
 }
 function include(row,entity) {
   unavailable.delete(row.id);
@@ -562,32 +577,38 @@ async function click(act,id) {
       return;
     }
     case 'menu': return dialogs.collectionMenu(d);
-    case 'guests': return dialogs.guests(await session.access('invites'));
+    case 'guests': requireOwner(); return dialogs.guests(await session.access('invites'));
     case 'guest-revoke':
+      requireOwner();
       if(confirm('¿Revocar este código y todas sus sesiones?')) dialogs.guests(await session.access('invites',{action:'revoke',id}));
       return;
-    case 'guests-disable': return dialogs.guests(await session.access('invites',{action:'disable'}));
+    case 'guests-disable': requireOwner(); return dialogs.guests(await session.access('invites',{action:'disable'}));
     case 'guest-copy': {
+      requireOwner();
       const field=$('#guest-link'); if(!field)return;
       try{await navigator.clipboard.writeText(field.value);toast('Enlace copiado.');}catch{field.select();toast('Selecciona y copia el enlace.');}
       return;
     }
-    case 'settings': return dialogs.settings(d,origin,!!session,diag,session?.role);
+    case 'settings': adminEntry=false; return openSettings();
+    case 'admin-login': requireAdminLogin(); return dialogs.adminLogin(origin,!!session);
     case 'close': return modal.close();
     case 'diagnose': {
+      requireOwner();
       const currentSession = session;
       const result = await currentSession.diagnostics();
       if (currentSession !== session) return;
       diag = result;
-      $('#top').innerHTML = header(d,true,diag);
+      $('#top').innerHTML = header(d,true,diag,isOwner());
       if ($('#diagnostics')) $('#diagnostics').innerHTML = dialogs.diagnostics(diag);
-      $('#connection').innerHTML = notice(true,origin,diag);
+      $('#connection').innerHTML = notice(true,origin,diag,guestView(),isOwner());
       const checks = $('#diagnostics');
       if (checks) checks.insertAdjacentHTML('beforeend','<small>Verificación completada.</small>');
       return;
     }
     case 'logout': {
       const currentSession = session;
+      if(!currentSession)return;
+      rememberRole(currentSession.role);
       try { localStorage.removeItem(rememberKey); } catch { /* Attempt cookie removal regardless. */ }
       currentSession.clearTabCache(); currentSession.close(); session=null; diag=null; unavailable.clear(); remote=[]; selected=null; modal.close(); render();
       try { await currentSession.forget(); }
@@ -595,7 +616,7 @@ async function click(act,id) {
       return;
     }
     case 'refresh':
-      if (!session) return dialogs.settings(d,origin,false);
+      if (!session) return openSettings();
       if (unavailable.size && d.prefs.mode!=='calendar') { unavailable.clear(); render(); }
       else refresh();
       return toast('Actualizando activos visibles…');
@@ -703,7 +724,7 @@ document.addEventListener('click',async e => {
 });
 modal.addEventListener('close',() => {
   if (modal.open) return;
-  expanded=null;
+  expanded=null; pendingInvite=null; adminEntry=false;
   dispose(modal); modal.replaceChildren();
 });
 function syncColorInput(t) {
@@ -753,13 +774,18 @@ modal.addEventListener('submit',async e => {
         return;
       }
       case 'guest-create': {
+        requireOwner();
         const result=await session.access('invites',{action:'create',name:v.name.trim()});
         const link=new URL('./',location.href);
         link.hash=new URLSearchParams({invite:result.code,worker:session.origin}).toString();
         return dialogs.guests(result,link.href);
       }
-      case 'guests-enable': return dialogs.guests(await session.access('invites',{action:'enable',confirm:v.confirm==='on'}));
-      case 'login': return await connect(form,v);
+      case 'guests-enable': requireOwner(); return dialogs.guests(await session.access('invites',{action:'enable',confirm:v.confirm==='on'}));
+      case 'login': requireAdminLogin(); return await connect(form,v);
+      case 'invite-login': {
+        if(!pendingInvite)throw Error('Vuelve a abrir tu enlace de invitación.');
+        return await connect(form,{...pendingInvite,remember:v.remember});
+      }
       case 'search': {
         if (!session || !v.q.trim()) return;
         const rows=await session.search(v.q.trim());
@@ -866,11 +892,14 @@ async function restoreSession() {
     candidate = new Session(origin);
     await candidate.restore();
     await candidate.identify();
-    if (session || modal.open) { candidate.close(); return; }
-    session = candidate; diag = null; session.useTabCache(tabCacheEnabled()); render();
+    if (session || (modal.open&&modal.dataset.kind==='invite')) { candidate.close(); return; }
+    session = candidate; diag = null; rememberRole(candidate.role); session.useTabCache(tabCacheEnabled()); render();
   } catch (e) {
     candidate?.close();
-    if (e.code === 'AUTH') try { localStorage.removeItem(rememberKey); } catch { /* Storage unavailable. */ }
+    if (['AUTH','GUEST_DISABLED'].includes(e.code)) try { localStorage.removeItem(rememberKey); } catch { /* Storage unavailable. */ }
+  } finally {
+    restoring=false;
+    if(modal.open&&modal.dataset.kind==='settings')openSettings();
   }
 }
 const inviteParams=new URLSearchParams(location.hash.slice(1));
@@ -881,9 +910,16 @@ if(inviteParams.has('invite')){
   try{
     const worker=workerOrigin(inviteParams.get('worker'));
     if(!/^guest_[a-f0-9]{64}$/.test(code))throw Error();
-    dialogs.inviteLogin(worker);
-    $('#login').elements.token.value=code;
-  }catch{toast('Enlace de invitación no válido.');}
+    restoring=false;
+    if(roleHint!=='owner')rememberRole('guest');
+    pendingInvite={origin:worker,token:code};
+    dialogs.inviteLogin();
+    render();
+  }catch{toast('Enlace de invitación no válido.');restoreSession();}
+}else if(location.hash==='#admin'){
+  history.replaceState(null,'',location.pathname+location.search);
+  if(restoring)restoreSession();
+  else {adminEntry=true;dialogs.adminLogin(origin,false);}
 }else restoreSession();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => toast('Instalación sin conexión no disponible.'));
 

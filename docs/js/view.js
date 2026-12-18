@@ -33,9 +33,9 @@ export function sidebar(d) {
     ${action('settings','Configuración','settings')}</div>`;
 }
 
-export function header(d,connected,diag) {
+export function header(d,connected,diag,owner=false) {
   const ready = connected && diag && Object.values(diag).every(x => x.ok);
-  const state = ready ? 'Conectado' : connected ? (diag ? 'Revisar proveedores' : 'Sesión iniciada') : 'Sin conectar';
+  const state = ready ? 'Conectado' : connected ? (diag ? (owner?'Revisar proveedores':'Datos no disponibles') : 'Sesión iniciada') : 'Sin conectar';
   return `<div class="top-tools">
     ${btn('view-options','sliders','Opciones de visualización')}
     ${btn('refresh','refresh','Actualizar')}
@@ -69,15 +69,15 @@ export function viewOptions(d) {
     ${action('fullscreen',typeof document!=='undefined' && document.fullscreenElement?'Salir de pantalla completa':'Pantalla completa','expand')}
     <div class="actions">${action('manage','Gestionar colección','more')}${action('theme','Cambiar tema',p.theme === 'dark' ? 'theme' : 'moon')}</div>
     <p class="hint">Mercados activos: EE. UU. · Nasdaq, NYSE y otras bolsas compatibles. Las cotizaciones internacionales guardadas se conservan ocultas.</p>
-    ${action('settings','Configuración y conexiones','settings')}</div>`;
+    ${action('settings','Configuración','settings')}</div>`;
 }
-export function notice(connected,origin,diag) {
+export function notice(connected,origin,diag,guest=false,owner=false) {
   if (!connected) return `<div class="notice"><div class="symbol">${icon('connect')}</div>
     <div><strong>${origin ? 'Inicia tu sesión' : 'Conexión pendiente'}</strong>
-    <p>${origin ? 'Introduce el token para volver a consultar el mercado.' : 'Conecta tu Worker para ver precios, gráficas y noticias.'}</p></div>
-    ${action('settings','Conectar','','primary')}</div>`;
+    <p>${guest ? 'Abre tu enlace privado de invitación para volver a acceder.' : 'Accede mediante una invitación o configura tu acceso de administrador.'}</p></div>
+    ${guest?'':action('settings','Conectar','','primary')}</div>`;
   const errors = Object.values(diag || {}).filter(x => !x.ok).map(x => describe(x.error));
-  return errors.length ? `<div class="notice warn"><span>${esc(errors.join(' · '))}</span>${action('settings','Revisar')}</div>` : '';
+  return errors.length ? `<div class="notice warn"><span>${owner?esc(errors.join(' · ')):'Algunos datos de mercado no están disponibles en este momento.'}</span>${action('settings','Revisar')}</div>` : '';
 }
 
 export function cardHead(a,full=false) {

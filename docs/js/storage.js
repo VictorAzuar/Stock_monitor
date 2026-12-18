@@ -16,6 +16,8 @@ export function workerOrigin(raw) {
 }
 export const endpointKey = key + '.origin';
 export const rememberKey = key + '.remember-origin';
+// Presentation hint only: never authorizes an administrative action.
+export const roleKey = key + '.last-role';
 
 // Only user-authored state is persistent. Provider results stay in session memory.
 function db() {

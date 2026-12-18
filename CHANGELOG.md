@@ -1,5 +1,10 @@
 # Cambios
 
+## Configuración por perfil · 18 de diciembre de 2026
+
+- Configuración de usuario invitado sin campos de conexión, credenciales ni herramientas de administración. Conserva preferencias, datos del panel y cierre de sesión.
+- Administración exclusiva del propietario verificado; acceso por invitación sin campos ocultos de credencial en el formulario. La presentación de invitado se conserva tras cerrar sesión o recargar.
+
 ## Calendario desplegable e invitaciones privadas · 18 de diciembre de 2026
 
 - Agenda vertical comprimida; detalle mensual/semanal horizontal con fechas y tickers, semana ISO y día actual. El foco de fecha se conserva al cambiar la resolución; entrar en Calendario abre el mes actual.

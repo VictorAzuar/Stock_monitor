@@ -21,26 +21,34 @@ export function diagnostics(data) {
   return Object.entries(data || {}).map(([p,v]) =>
     `<div class="checkrow"><strong>${providers[p]}</strong><span class="${v.ok ? 'gain' : 'error'}">${v.ok ? 'Conexión verificada' : esc(describe(v.error))}</span></div>`).join('');
 }
-export function settings(d,origin,connected,diag,role='unknown') {
-  show('Configuración',`<form id="login" autocomplete="off">
-    <h3>Conexión al Worker</h3>
-    <label>URL del Worker<input type="url" required name="origin" value="${esc(origin)}" placeholder="https://stock-monitor-api.…workers.dev"
-      spellcheck="false" autocapitalize="off" autocomplete="off"></label>
-    <label>Código de acceso<input type="password" name="token" autocomplete="off" required minlength="32" maxlength="256" placeholder="Token personal o código de invitación"></label>
+export function adminLogin(origin,connected) {
+  show('Conexión de administrador',`<form id="login" autocomplete="off">
+    <label>URL del Worker<input type="url" required name="origin" value="${esc(origin)}" placeholder="https://stock-monitor-api.…workers.dev" spellcheck="false" autocapitalize="off" autocomplete="off"></label>
+    <label>Token de administrador<input type="password" name="token" autocomplete="off" required minlength="32" maxlength="256" placeholder="Token personal del Worker"></label>
     <label class="inline"><input name="remember" type="checkbox" value="yes">Mantener sesión durante 30 días en este dispositivo</label>
-    <p class="hint">Solo en un dispositivo de confianza. Si no activas esta opción, el token se borra al recargar. Las claves de los proveedores permanecen en Cloudflare.</p>
+    <p class="hint">Solo para el propietario del Worker. Las claves de los proveedores permanecen en Cloudflare.</p>
     ${submit(connected ? 'Volver a conectar' : 'Conectar y verificar')}
-    </form>
-    <div class="checks" id="diagnostics">${diagnostics(diag)}</div>
-    ${connected ? `<div class="actions">${action('diagnose','Verificar','refresh') }${role!=='guest'?action('guests','Invitar compañeros','connect'):''}${action('logout','Cerrar sesión','','danger')}</div>` : ''}
+    </form><div class="actions">${action('settings','Volver a configuración')}</div>`,'','admin-login');
+}
+export function settings(d,connected,diag,role='unknown',hint='unknown',restoring=false) {
+  const owner=connected&&role==='owner',guest=role==='guest'||(!owner&&hint==='guest');
+  show('Configuración',`<div class="section stack">
+    <div class="checkrow"><h3>Cuenta</h3><span class="muted">${owner?'Administrador':guest?'Usuario invitado':connected?'Usuario':'Sin sesión'}</span></div>
+    ${connected?action('logout','Cerrar sesión','','danger'):restoring?'<p class="hint">Restaurando sesión…</p>':guest?'<p class="hint">Sesión cerrada. Abre tu enlace privado de invitación para volver a acceder.</p>':`<p class="hint">Si eres invitado, abre el enlace que te ha enviado el propietario.</p>${action('admin-login','Acceso de administrador','lock')}`}
+    </div>
     <div class="section"><h3>Preferencias</h3><label>Actualización con el panel visible
     <select data-pref="refresh">${options(Object.fromEntries(refreshOptions.map(n => [n,n ? 'Cada ' + n + ' minutos' : 'Solo manual'])),d.prefs.refresh)}</select></label>
-    <p class="hint">Cada consulta puede consumir créditos. El Worker aplica caché y límites por proveedor.</p>
+    <p class="hint">Cada consulta puede consumir créditos. Se aplican límites y caché.</p>
     <label class="inline"><input id="tab-market-cache" type="checkbox" ${tabCacheEnabled()?'checked':''}>Conservar gráficas y precios al recargar la pestaña</label>
     <p class="hint">Reutilización en esta pestaña durante un máximo de una hora. Actívala solo si tu licencia permite almacenar datos durante ese plazo. No se guardan claves ni noticias.</p>
-    <div class="actions">${action('transfer','Datos del panel','data') }
-    <a class="button" href="https://github.com/VictorAzuar/Stock_monitor/blob/main/DEPLOYMENT.md" rel="noopener noreferrer" target="_blank">Guía de conexión ${icon('arrow')}</a></div>
-    </div>`,'','settings');
+    <div class="actions">${action('transfer','Datos del panel','data')}</div>
+    </div>
+    ${owner?`<div class="section stack"><h3>Administración</h3>
+    ${action('guests','Invitar compañeros','connect')}
+    ${action('admin-login','Conexión al Worker','settings')}
+    ${action('diagnose','Verificar proveedores','refresh')}
+    <div class="checks" id="diagnostics">${diagnostics(diag)}</div>
+    <a class="button" href="https://github.com/VictorAzuar/Stock_monitor/blob/main/DEPLOYMENT.md" rel="noopener noreferrer" target="_blank">Guía de conexión ${icon('arrow')}</a></div>`:''}`,'','settings');
 }
 export function guests(data,link='') {
   show('Invitar compañeros',`<div class="stack">
@@ -52,9 +60,8 @@ export function guests(data,link='') {
     <div class="section stack"><h3>Invitados (${data.users.length}/20)</h3>${data.users.map(u=>`<div class="row"><strong>${esc(u.name)}</strong>${action('guest-revoke','Revocar','','danger',u.id)}</div>`).join('')||'<small>No hay invitados.</small>'}</div>
     </div>`,'','guests');
 }
-export function inviteLogin(origin) {
-  show('Acceso por invitación',`<form id="login"><p class="hint">Te han invitado a TensorThal Stock Monitor. No necesitas correo electrónico ni claves de proveedores.</p>
-  <input type="hidden" name="origin" value="${esc(origin)}"><input type="hidden" name="token" value="">
+export function inviteLogin() {
+  show('Acceso por invitación',`<form id="invite-login"><p class="hint">Te han invitado a TensorThal Stock Monitor. No necesitas correo electrónico ni claves de proveedores.</p>
   <label class="inline"><input name="remember" type="checkbox" value="yes" checked>Mantener sesión durante 30 días en este dispositivo</label>${submit('Acceder al monitor')}</form>`,'','invite');
 }
 export function collectionMenu(d) { show('Dashboards',sidebar(d) + '<div class="section">' + action('manage','Gestionar colección','more') + '</div>','drawer'); }
@@ -96,7 +103,7 @@ export function collectionForm(d,copy) {
 }
 export function searchForm(connected) {
   show('Añadir activo',`<form id="search"><label>Empresa o ticker<input name="q" type="search" autofocus placeholder="Buscar por nombre o símbolo" maxlength="60"></label>
-    ${connected ? submit('Buscar en Twelve Data') : '<p class="hint">Catálogo local de EE. UU. Conecta el Worker para verificar cobertura.</p>'}</form>
+    ${connected ? submit('Buscar en Twelve Data') : '<p class="hint">Catálogo local de EE. UU. Inicia sesión para verificar cobertura.</p>'}</form>
     <div class="results" id="results"></div>`,'','search');
 }
 export function searchResults(d,query,remote) {
