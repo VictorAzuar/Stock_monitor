@@ -404,3 +404,26 @@ main { padding-top:9px }
   .top-tools button.icon { width:32px }
   .time-controls .quick-mode { width:32px }
 }
+
+/* Accent is independent of the financial sign and of the light/dark base. */
+button.primary, :root[data-theme=light] button.primary { background:var(--button-fill,var(--accent)); color:var(--button-ink,#07251e) }
+@media (hover:hover) {
+  button.primary:not(:disabled):hover { background:var(--button-hover,var(--accent)); color:var(--button-hover-ink,var(--ink)) }
+}
+.connection-dot.online,.online i { background:var(--accent) }
+.checkrow .gain { color:var(--accent) }
+.palette-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px }
+label.color-field { display:flex; flex-direction:column; gap:5px }
+.color-field input[type=color] { display:block; min-height:46px; padding:4px; cursor:pointer }
+.style-preview { background:var(--panel); color:var(--ink); border:1px solid var(--edge); border-radius:12px; padding:12px; display:grid; gap:12px }
+.style-preview .row span { color:var(--green) }
+.preview-trends { display:grid; grid-template-columns:1fr 1fr; gap:16px; height:40px }
+.preview-trends i { display:block; background:var(--plot-positive); clip-path:polygon(0 90%,25% 60%,40% 72%,65% 28%,80% 42%,100% 0,100% 12%,80% 54%,65% 40%,40% 84%,25% 72%,0 100%) }
+.preview-trends i:last-child { background:var(--plot-negative); transform:scaleY(-1) }
+.preview-button { background:var(--button-fill); color:var(--button-ink); padding:7px; border-radius:8px; text-align:center; font-size:12px; font-weight:600 }
+.compare-legend { align-items:flex-start; gap:2px }
+.compare-legend .legend { flex:1; margin:0 0 6px }
+.compare-legend .icon { width:32px; min-height:38px }
+.compare .cursor:empty { min-height:0 }
+.top-brand .brand-mark { width:27px; height:27px; flex:none; border-radius:7px }
+@media (min-width:640px) { .top-brand .brand-mark { width:32px; height:32px } }

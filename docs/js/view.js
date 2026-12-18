@@ -3,7 +3,7 @@ import { current, instrument } from './dashboards.js';
 import { badge, icon } from './icons.js';
 import { change, clip, compare, convert, quality, timeLabel, valid } from './analytics.js';
 import { describe } from './market-data.js';
-import { itemsFor } from './news.js';
+import { itemsFor, calendarState } from './news.js';
 
 export const esc = val => String(val ?? '').replace(/[&<>"']/g,c => (
   { '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
@@ -44,7 +44,7 @@ export function header(d,connected,diag) {
     <div class="top-tools top-right">
       ${btn('add','add','Añadir activo','top-add')}
       <button class="brand top-brand" data-act="settings" title="${state}" aria-label="Configuración · ${state}">
-        <img alt="" src="./assets/mark.svg" width="30" height="30"><b>TensorThal</b><i class="connection-dot ${ready ? 'online' : ''}"></i>
+        <svg class="brand-mark" aria-hidden="true" viewBox="0 0 128 128"><rect width="128" height="128" rx="28" fill="var(--panel2)"/><path fill="var(--accent)" d="M17 29h94L98 47H76v43l-21 17V47H30Z"/><path fill="var(--accent)" opacity=".65" d="M35 55h13v30L35 73ZM83 55h13v18L83 84Z"/></svg><b>TensorThal</b><i class="connection-dot ${ready ? 'online' : ''}"></i>
         <span class="connection-label">${state}</span>
       </button>
     </div>`;
@@ -60,8 +60,10 @@ export function viewOptions(d) {
   const p = d.prefs;
   return `<div class="stack">
     <label>Visualización<select data-pref="mode">${options(modes,p.mode)}</select></label>
+    ${p.mode !== 'cards' ? `<label>Divisa de comparación<select data-pref="currency">${options({local:'Divisa local',EUR:'EUR',USD:'USD'},p.currency)}</select></label>${p.mode === 'smooth' ? `<label>Periodos de la media<input aria-label="Periodos de la media" data-pref="sma" type="number" min="2" max="50" value="${p.sma}"></label>` : ''}<details><summary>Cómo se calcula</summary><p class="hint">${p.mode === 'normalized' ? 'Base 0 % en la primera muestra válida de cada serie.' : 'Cambio entre muestras consecutivas. Se omiten los saltos intradía.'} ${p.currency === 'local' ? 'En divisa local, sin conversión.' : 'Solo con cambios de la misma fecha o intervalo.'}</p></details>` : ''}
     ${p.mode === 'cards' ? `<label>Orden de tarjetas<select data-pref="sort">${options({gains:'Mayor subida',losses:'Mayor caída',custom:'Orden manual'},p.sort)}</select></label>
     <label>Densidad<select data-pref="layout">${options({normal:'Normal',compact:'Compacta'},p.layout)}</select></label>` : ''}
+    ${action('appearance','Estilo y presets','theme')}
     <div class="actions">${action('manage','Gestionar colección','more')}${action('theme','Cambiar tema',p.theme === 'dark' ? 'theme' : 'moon')}</div>
     <p class="hint">Mercados activos: EE. UU. · Nasdaq, NYSE y otras bolsas compatibles. Las cotizaciones internacionales guardadas se conservan ocultas.</p>
     ${action('settings','Configuración y conexiones','settings')}</div>`;
@@ -87,19 +89,22 @@ function article(n,d,a) {
   const tag = n.entity === a.entity ? 'Directa' : 'Vía ' + source;
   const link = /^https?:\/\//i.test(n.url) ? `<a rel="noopener noreferrer" target="_blank" href="${esc(n.url)}">${esc(n.headline)} ${icon('arrow')}</a>` : esc(n.headline);
   return `<div class="item"><div class="headline">${link}</div><div class="byline">
-    <span>${esc(tag)}</span> · ${esc(n.source)} · ${n.eventDate ? esc(n.eventDate) : timeLabel(n.publishedAt)}</div>
+    <span>${esc(tag)}</span> · ${esc(n.source)} · ${n.eventDate ? esc(n.eventDate) : timeLabel(n.publishedAt)}${n.kind==='event' && n.provider==='fh' ? ' · Calendario'+(n.timing==='bmo'?' · Antes de apertura':n.timing==='amc'?' · Tras cierre':n.timing==='dmh'?' · Durante sesión':'') : ''}</div>
     ${n.summary ? `<details><summary>Resumen</summary><p>${esc(n.summary)}</p></details>` : ''}</div>`;
 }
 export function feed(d,a,record,showAll,connected,inDialog=false) {
   const { news, events } = itemsFor(d,a,record?.feed?.entries);
   if (!connected && !news.length && !events.length) return '';
   const errors = record?.feed?.issues || [];
+  const calendar=calendarState(record,events.length,connected);
   return `<div class="feed">
     <div class="row"><h3>Noticias</h3>${btn('manual','add','Añadir noticia o evento','',a.id)}</div>
     ${news.slice(0,showAll ? undefined : 2).map(n => article(n,d,a)).join('') || `<small>${record?.loadingFeed ? 'Consultando…' : 'Sin titulares disponibles'}</small>`}
     ${!inDialog && news.length > 2 ? action('more-news',showAll ? 'Ver menos' : 'Ver todas (' + news.length + ')','','text',a.id) : ''}
     <div class="events">${events.length ? '<h3>Próximos eventos</h3>' + events.slice(0,5).map(n => article(n,d,a)).join('') :
-      '<small>Sin eventos confirmados</small>'}</div>
+      `<small>${esc(calendar.label)}${record?.feed?.eventError ? ' · '+esc(describe(record.feed.eventError)) : ''}</small>`}</div>
+    ${events.length && record?.feed?.eventStatus!=='ok' ? `<small>${esc(calendar.label)}</small>` : ''}
+    ${inDialog ? '<small class="hint">El calendario automático contiene resultados empresariales publicados por Finnhub (hasta 90 días según cobertura).</small>' : ''}
     ${compactIssues(errors,!!(news.length||events.length))}</div>`;
 }
 
@@ -119,9 +124,10 @@ export function compactFeed(d,a,record,connected) {
   const { news, events } = itemsFor(d,a,record?.feed?.entries);
   if (!connected && !news.length && !events.length) return '';
   const count = list => record?.loadingFeed ? '…' : list.length;
+  const calendar=calendarState(record,events.length,connected);
   return `<button class="compact-feed" data-act="open-feed" data-id="${esc(a.id)}" aria-label="Noticias y próximos eventos de ${esc(a.ticker)}">
     <span>${icon('news')}Noticias <b>${count(news)}</b></span>
-    <span>${icon('calendar')}Eventos <b>${count(events)}</b></span>
+    <span title="${esc(calendar.label)}" aria-label="Eventos: ${esc(calendar.label)}">${icon('calendar')}Eventos <b>${esc(calendar.count)}</b></span>
     ${record?.feed?.issues?.length ? '<small class="error">Cobertura parcial</small>' : ''}
   </button>`;
 }
@@ -183,15 +189,9 @@ export function comparison(d,assets,records,hidden,connected) {
     if (!result.length) issues.add(label + ' · sin muestras suficientes');
     else rows.push({ id:a.id,label,color:colorFor(a.id),points:result });
   }
-  const html = `<div class="row compare-options">
-    ${select('currency','Divisa de comparación',{ local:'Divisa local',EUR:'En EUR',USD:'En USD' },p.currency,'globe')}
-    ${p.mode === 'smooth' ? `<label>Media <input aria-label="Periodos de la media" data-pref="sma" type="number" min="2" max="50" value="${p.sma}"></label>` : ''}
-    ${btn('fit','expand','Ajustar gráfica')}</div>
-    <p class="hint">${p.mode === 'normalized' ? 'Base 0 % en la primera muestra válida de cada serie.' :
-      'Cambio entre muestras consecutivas. Se omiten los saltos intradía.'}
-      ${p.currency === 'local' ? 'En divisa local, sin conversión.' : 'Solo con cambios de la misma fecha o intervalo.'}</p>
-    <div class="legend">${assets.map(a => `<button data-act="toggle" data-id="${esc(a.id)}" aria-pressed="${!hidden.has(a.id)}">
+  const html = `<div class="row compare-legend"><div class="legend">${assets.map(a => `<button data-act="toggle" data-id="${esc(a.id)}" aria-pressed="${!hidden.has(a.id)}">
       <i style="background:${colorFor(a.id)}"></i>${esc(a.ticker)}<small>${esc(a.mic)}</small></button>`).join('')}</div>
+    ${btn('fit','expand','Ajustar gráfica')}</div>
     <div class="cursor" aria-live="off"></div>
     ${rows.length ? '<div class="plot"></div>' : `<div class="empty">${icon('bars')}${connected ? 'Sin series visibles todavía' : 'Conecta el Worker para comparar los activos'}</div>`}
     ${issues.size ? `<details class="data-issues"><summary>Información de series (${issues.size})</summary><div>${[...issues].map(x=>`<small>${esc(x)}</small>`).join('')}</div></details>` : ''}`;

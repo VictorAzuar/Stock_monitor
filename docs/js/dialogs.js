@@ -1,3 +1,4 @@
+import { allStyles, matchingStyle, selectedStyle } from './appearance.js';
 import { action, btn, esc, options, sidebar, viewOptions } from './view.js';
 import { current, instrument, sources } from './dashboards.js';
 import { availableAsset, providers, refreshOptions } from './config.js';
@@ -43,6 +44,21 @@ export function settings(d,origin,connected,diag) {
 }
 export function collectionMenu(d) { show('Dashboards',sidebar(d) + '<div class="section">' + action('manage','Gestionar colección','more') + '</div>','drawer'); }
 export function displayOptions(d) { show('Visualización',viewOptions(d),'','view-options'); }
+export function appearance(d) {
+  const p=d.prefs, style=selectedStyle(p), presets=allStyles(p), match=matchingStyle(p);
+  const name=presets.find(x=>x.id===match && x.id.startsWith('custom-'))?.name || '';
+  const color=(key,label)=>`<label class="color-field"><span>${label}</span><input type="color" name="${key}" value="${style[key]}"></label>`;
+  show('Estilo y presets',`<form id="appearance">
+    <label>Preset<select id="appearance-preset"><option value="">Personalizado</option>${presets.map(x=>`<option value="${esc(x.id)}" ${match===x.id?'selected':''}>${esc(x.name)}</option>`).join('')}</select></label>
+    <label>Fondo<select name="theme">${options({dark:'Oscuro',light:'Claro'},style.theme)}</select></label>
+    <div class="palette-fields">${color('accent','Estilo de interfaz')}${color('text','Texto')}${color('positive','Gráfica positiva')}${color('negative','Gráfica negativa')}</div>
+    <div class="style-preview" id="style-preview"><div class="row"><strong>NVDA</strong><span>+0,8 %</span></div><div class="preview-trends"><i></i><i></i></div><span class="preview-button">Vista previa</span></div>
+    <small>Los colores se ajustan si es necesario para mantener el contraste.</small>
+    <button class="primary" type="submit" value="apply">Aplicar estilo</button>
+    <label>Nombre del preset<input name="presetName" value="${esc(name)}" maxlength="64" placeholder="Mi estilo"></label>
+    <div class="actions"><button type="submit" value="save">Guardar preset</button>${action('delete-preset','Eliminar preset','','danger')}</div>
+    </form>`,'','appearance');
+}
 export function manage(d) {
   const c = current(d);
   show('Gestionar colección',`<form id="rename"><label>Nombre<input name="name" value="${esc(c.name)}" required maxlength="64"></label>

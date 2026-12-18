@@ -1,5 +1,11 @@
 # Cambios
 
+## Presets de color y calendario · 18 de diciembre de 2026
+
+- Seis estilos iniciales (Original, TensorThal azul, TensorThal verde bursátil, Midnight, Slate claro y Sand claro), con fondo, color de interfaz, texto y subida/bajada configurables. Vista previa, aplicación y presets personales persistentes; contraste automático y redibujado sin nuevas consultas.
+- Divisa, media y explicación de las comparativas trasladadas a Visualización. Se mantienen los cursores, la escala y las series.
+- Calendario de resultados de Finnhub ampliado a 90 días, con fallback a 30 ante rechazo de cobertura; se diferencia respuesta vacía, consulta pendiente, calendario no aplicable y fallo. Sin fechas inventadas.
+
 ## Panel compacto y cursor a pantalla completa · 18 de diciembre de 2026
 
 - Cabecera única con selector de dashboard, añadir activo, actualización y acceso a configuración. El selector temporal queda encima de las tarjetas; los controles de orden, densidad y comparación se agrupan en Visualización.

@@ -221,3 +221,23 @@ test('structured provider logs expose status and retry metadata but never secret
 });
 
 
+
+test('earnings calendar requests the next 90 days and retains future results only',async()=>{
+  const {events}=await import('../worker/src/providers/finnhub.js');
+  const {date}=await import('../worker/src/core.js');
+  let query;
+  const api={get:async(p,endpoint,q)=>{query=q;assert.equal(endpoint,'calendar/earnings');return {retrievedAt:1,data:{earningsCalendar:[
+    {symbol:'AAPL',date:date(60),hour:'amc'},{symbol:'AAPL',date:date(-1)},{symbol:'OTHER',date:date(60)},{symbol:'AAPL',date:date(91)}
+  ]}};}};
+  const rows=await events(api,asset('XNAS:AAPL'));
+  assert.equal(query.to,date(90));assert.equal(rows.length,1);assert.equal(rows[0].eventDate,date(60));assert.equal(rows[0].timing,'amc');
+});
+test('earnings permission fallback preserves 30-day calendar but never retries a quota failure',async()=>{
+  const {events}=await import('../worker/src/providers/finnhub.js');
+  const {date}=await import('../worker/src/core.js');
+  const calls=[];
+  await events({get:async(p,e,q)=>{calls.push(q.to);if(calls.length===1)throw new Fault('PLAN_OR_PERMISSION',403,'fh');return {data:{earningsCalendar:[]},retrievedAt:1};}},asset('XNAS:AAPL'));
+  assert.deepEqual(calls,[date(90),date(30)]);
+  let n=0;await assert.rejects(events({get:async()=>{n++;throw new Fault('RATE_LIMIT',429,'fh');}},asset('XNAS:AAPL')), {code:'RATE_LIMIT'});
+  assert.equal(n,1);
+});

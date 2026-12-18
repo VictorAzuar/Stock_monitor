@@ -54,6 +54,21 @@ try {
   assert.equal(await page.locator('#board').evaluate(el => getComputedStyle(el).gridTemplateColumns.split(' ').length),2);
   await viewPref('layout','normal');
   await page.waitForSelector('#board:not(.compact) .card');
+  await act('view-options','#top'); await act('appearance','#modal');
+  await page.selectOption('#appearance-preset','tensor-blue');
+  assert.equal(await page.evaluate(()=>document.documentElement.style.getPropertyValue('--plot-positive')),'#0094ff');
+  await page.locator('#appearance input[name=accent]').evaluate(el=>{el.value='#663399';el.dispatchEvent(new Event('input',{bubbles:true}));});
+  await page.fill('#appearance [name=presetName]','Mi preset');
+  await page.tap('#appearance button[value=save]');
+  assert.equal(await page.locator('#appearance-preset option:checked').innerText(),'Mi preset');
+  await close();
+  await page.reload(); await page.waitForSelector('.card');
+  assert.equal(await page.evaluate(()=>document.documentElement.style.getPropertyValue('--button-fill')),'#663399');
+  await act('view-options','#top'); await act('appearance','#modal');
+  await page.selectOption('#appearance-preset','slate-light'); await close();
+  assert.equal(await page.locator('html').getAttribute('data-theme'),'light');
+  await act('view-options','#top'); await act('appearance','#modal');
+  await page.selectOption('#appearance-preset','classic'); await close();
   await act('view-options','#top'); await act('theme','#modal');
   await manage(); await act('duplicate','#modal');
   await page.fill('#copy [name=name]','Prueba de integración');
@@ -78,7 +93,16 @@ try {
   await act('expand','.card');
   assert.equal(await page.locator('#modal').getAttribute('class'),'full');
   await close();
-  for (const mode of ['normalized','delta','smooth','cards']) await viewPref('mode',mode);
+  for (const mode of ['normalized','delta','smooth','cards']) {
+    await viewPref('mode',mode);
+    if(mode!=='cards'){
+      assert.equal(await page.locator('#board [data-pref=currency]').count(),0);
+      assert.equal(await page.locator('#board .compare-options').count(),0);
+      await act('view-options','#top');
+      assert.equal(await page.locator('#modal [data-pref=currency]').count(),1);
+      await close();
+    }
+  }
   await page.tap('[data-act=window][data-id="5y"]');
   await act('menu','#top'); await act('transfer','#modal');
   const file=page.waitForEvent('download');

@@ -30,10 +30,23 @@ export async function news(api, asset) {
 }
 
 export async function events(api, asset) {
-  const { data, retrievedAt } = await api.get('fh', 'calendar/earnings',
-    { symbol: asset.symbol, from: date(), to: date(30) }, 6 * 3600);
+  // A 30-day window misses many upcoming quarterly releases. Request 90 days;
+  // an empty response is not a forecast and provider permissions still apply.
+  const from=date();
+  let to=date(90), response;
+  const query=()=>api.get('fh','calendar/earnings',{symbol:asset.symbol,from,to},6*3600);
+  try { response=await query(); }
+  catch(e) {
+    // Preserve the old shorter calendar if the wider window is denied; never
+    // retry a quota, authentication or network failure through another query.
+    if (!['PLAN_OR_PERMISSION','NO_COVERAGE'].includes(e?.code)) throw e;
+    to=date(30); response=await query();
+  }
+  const {data,retrievedAt}=response;
   if (!Array.isArray(data.earningsCalendar)) throw new Fault('INVALID_DATA',502,'fh');
-  return data.earningsCalendar.filter(e => e.symbol === asset.symbol && /^\d{4}-\d\d-\d\d$/.test(e.date))
+  const rows=data.earningsCalendar.filter(e => e?.symbol === asset.symbol && /^\d{4}-\d\d-\d\d$/.test(e.date) && e.date>=from && e.date<=to);
+  console.log({event:'provider.calendar.result',provider:'fh',from,to,count:rows.length});
+  return rows
     .map(e => ({
       id: 'fh:earnings:' + e.symbol + ':' + e.date, asset: asset.id, headline: 'Resultados financieros',
       summary: '', source: 'Finnhub', url: null, publishedAt: null, eventDate: e.date,

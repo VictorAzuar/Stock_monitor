@@ -1,3 +1,4 @@
+import { normalizeStyle, normalizePresets } from './appearance.js';
 import { markets, modes, windows, refreshOptions, us } from './config.js';
 
 const locations = {
@@ -123,7 +124,7 @@ export function validate(data) {
   ok(['light','dark'].includes(p.theme) && Number.isInteger(p.sma) && p.sma >= 2 && p.sma <= 50);
   ok(refreshOptions.includes(p.refresh) && ['local','EUR','USD'].includes(p.currency));
   const prefs = { collection:ref(cs,p.collection), market:p.market, mode:p.mode, layout:p.layout === 'compact' ? 'compact' : 'normal', sort:['gains','losses','custom'].includes(p.sort)?p.sort:'gains', window:p.window,
-    theme:p.theme, sma:p.sma, refresh:p.refresh, currency:p.currency, hidden:refs(ins,p.hidden || []) };
+    theme:p.theme, style:p.style ? normalizeStyle({...p.style,theme:p.theme},p.theme) : null, stylePresets:normalizePresets(p.stylePresets), sma:p.sma, refresh:p.refresh, currency:p.currency, hidden:refs(ins,p.hidden || []) };
   return { schemaVersion:1, entities, instruments, collections, relations, overrides, manual, prefs };
 }
 

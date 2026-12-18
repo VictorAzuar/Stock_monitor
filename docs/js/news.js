@@ -32,20 +32,35 @@ export function itemsFor(d,a,remote=[]) {
 // A source adapter can also be added for RSS, investor relations or regulatory feeds.
 export async function collect(api,d,a) {
   const calls = [];
+  const kinds = [];
+  const add=(kind,promise)=>{kinds.push(kind);calls.push(promise);};
   for (const entity of [a.entity, ...sources(d,a)]) {
     const listing = d.instruments.find(x => x.entity === entity && x.symbols.fh);
     const name = d.entities.find(x => x.id === entity).name;
     const tagged = rows => rows.map(x => ({ ...x, entity }));
     if (listing) {
-      calls.push(api.request('news',{ asset:listing.id },3,900).then(tagged));
+      add('news',api.request('news',{ asset:listing.id },3,900).then(tagged));
       if (entity === a.entity && listing.type !== 'ETF')
-        calls.push(api.request('events',{ asset:listing.id },3,21600).then(tagged));
+        add('events',api.request('events',{ asset:listing.id },3,21600).then(tagged));
     } else if (name.length >= 3) {
       // Only literal mentions in actual general headlines. No causal inference.
-      calls.push(api.request('headlines',{},4,900).then(rows => tagged(rows.filter(row =>
+      add('news',api.request('headlines',{},4,900).then(rows => tagged(rows.filter(row =>
         row.headline.toLocaleLowerCase().includes(name.toLocaleLowerCase())))));
     }
   }
   const results = await Promise.allSettled(calls);
-  return { entries:results.flatMap(x => x.value || []), issues:results.filter(x => x.reason).map(x => x.reason) };
+  const eventResult=results[kinds.indexOf('events')];
+  const eventStatus=eventResult?.status==='fulfilled'?'ok':eventResult?.status==='rejected'?'error':'unsupported';
+  return { entries:results.flatMap(x => x.value || []), issues:results.filter(x => x.reason).map(x => x.reason),
+    eventStatus,eventError:eventResult?.reason };
+
+}
+
+// An empty successful calendar is different from a missing or failed request.
+export function calendarState(record,count,connected) {
+  if (record?.loadingFeed) return {count:count?count+'+':'…',label:'Consultando calendario…'};
+  if (record?.feed?.eventStatus==='ok') return {count:String(count),label:count?'Resultados publicados':'Sin resultados publicados por Finnhub'};
+  if (record?.feed?.eventStatus==='unsupported') return {count:count?String(count):'—',label:'Calendario automático no aplicable'};
+  if (record?.feed?.eventStatus==='error') return {count:count?count+'+':'—',label:'Calendario no disponible'};
+  return {count:count?count+'+':'—',label:connected?'Calendario pendiente de consulta':'Calendario sin conectar'};
 }

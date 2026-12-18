@@ -1,3 +1,4 @@
+import { applyAppearance, allStyles, selectedStyle, classicStyle, validStyle, normalizeStyle } from './appearance.js';
 import { availableAsset, noProviderCoverage } from './config.js';
 import { current, instrument, addInstrument, createCollection, newDashboard, move, validate } from './dashboards.js';
 import { load, save, snapshot, download, csv, workerOrigin, endpointKey, rememberKey } from './storage.js';
@@ -63,6 +64,34 @@ function resetTimer() {
   if (session && !document.hidden && d.prefs.refresh)
     auto = setInterval(refresh,d.prefs.refresh * 60000);
 }
+function setAppearance() {
+  const vars=applyAppearance(document.documentElement,d.prefs);
+  $('meta[name=theme-color]').content=vars.bg;
+}
+function appearanceDraft(form) {
+  const v=Object.fromEntries(new FormData(form));
+  return {theme:v.theme,accent:v.accent,text:v.text,positive:v.positive,negative:v.negative};
+}
+function previewAppearance(form=$('#appearance')) {
+  if (!form) return;
+  const preview=$('#style-preview');
+  if (preview) applyAppearance(preview,{theme:form.elements.theme.value,style:appearanceDraft(form)});
+  const del=form.querySelector('[data-act=delete-preset]');
+  if(del) del.disabled=!$('#appearance-preset').value.startsWith('custom-');
+}
+function applyStyle(style) {
+  if(!validStyle(style)) throw Error('Colores de estilo no válidos.');
+  d.prefs.style=normalizeStyle(style);
+  d.prefs.theme=style.theme;
+  persist();
+  setAppearance();
+  if(d.prefs.mode==='cards') for(const a of assets) paint(a,'price');
+  else plotComparison();
+}
+function appearanceDialog() {
+  dialogs.appearance(d);
+  previewAppearance();
+}
 function render() {
   invalidate();
   observer?.disconnect();
@@ -71,8 +100,7 @@ function render() {
   cards.clear();
   const p = d.prefs;
   assets = current(d).assets.map(id => instrument(d,id)).filter(a => availableAsset(a) && !unavailable.has(a.id));
-  document.documentElement.dataset.theme = p.theme;
-  $('meta[name=theme-color]').content = p.theme === 'dark' ? '#0b0f15' : '#f3f6fa';
+  setAppearance();
   $('#top').innerHTML = header(d,!!session,diag);
   $('#rail').innerHTML = sidebar(d);
   $('#controls').innerHTML = controls(d,assets.length);
@@ -208,7 +236,7 @@ function paintPrice(node,a,r,full=false) {
   const view = priceView(d,a,r,!!session,full);
   target.innerHTML = view.html;
   if (!view.points?.length) return;
-  const color = getComputedStyle(document.documentElement).getPropertyValue(view.trend < 0 ? '--red' : view.trend > 0 ? '--green' : '--accent').trim();
+  const color = getComputedStyle(document.documentElement).getPropertyValue(view.trend < 0 ? '--plot-negative' : view.trend > 0 ? '--plot-positive' : '--accent').trim();
   const rows = [{ label:a.ticker,color,points:view.points.map(p => ({ time:p.time,value:p.close })) }];
   const chart = draw(target.querySelector('.plot'),rows,{ interactive:full && expandedZoom,scrub:!full || !expandedZoom,full,
     compact:!full && d.prefs.layout === 'compact',interval:view.interval,currency:view.currency,
@@ -320,7 +348,7 @@ function fetchCard(a,attempt=0) {
   if (needFeed) {
     tasks.push(collect(api,d,a).then(data => {
       record.feed = data;
-    }).catch(e => { record.feed = { entries:[],issues:[e] }; }).finally(() => {
+    }).catch(e => { record.feed = { entries:[],issues:[e],eventStatus:'error',eventError:e }; }).finally(() => {
       record.loadingFeed=false;
       if (active()) paint(a,'feed');
     }));
@@ -415,6 +443,14 @@ async function click(act,id) {
   const c = current(d);
   switch (act) {
     case 'view-options': return dialogs.displayOptions(d);
+    case 'appearance': return appearanceDialog();
+    case 'delete-preset': {
+      const id=$('#appearance-preset')?.value;
+      if (!id?.startsWith('custom-')) return;
+      if(!confirm('¿Eliminar este preset guardado?'))return;
+      d.prefs.stylePresets=(d.prefs.stylePresets||[]).filter(p=>p.id!==id);
+      persist(); return appearanceDialog();
+    }
     case 'quick-mode': d.prefs.mode = d.prefs.mode === 'cards' ? 'normalized' : 'cards'; break;
     case 'chart-zoom': {
       if (!expanded || modal.dataset.kind !== 'expanded') return;
@@ -455,7 +491,13 @@ async function click(act,id) {
       if (unavailable.size) { unavailable.clear(); render(); }
       else refresh();
       return toast('Actualizando activos visibles…');
-    case 'theme': d.prefs.theme = d.prefs.theme === 'dark' ? 'light' : 'dark'; break;
+    case 'theme': {
+      const theme=d.prefs.theme==='dark'?'light':'dark';
+      const previous=selectedStyle(d.prefs);
+      const classic=JSON.stringify(previous)===JSON.stringify(classicStyle(previous.theme));
+      const style=classic ? classicStyle(theme) : {...previous,theme};
+      applyStyle(style); modal.close(); return;
+    }
     case 'group': d.prefs.collection = id; hidden.clear(); break;
     case 'window': unavailable.clear(); d.prefs.window = id; break;
     case 'all': d.prefs.market = 'all'; break;
@@ -557,6 +599,9 @@ modal.addEventListener('close',() => {
   dispose(modal); modal.replaceChildren();
 });
 modal.addEventListener('input',e => {
+  if(e.target.closest('#appearance') && ['accent','text','positive','negative','theme'].includes(e.target.name)) {
+    $('#appearance-preset').value=''; previewAppearance();
+  }
   if (e.target.name === 'q') {
     remote=[];
     $('#results').innerHTML=dialogs.searchResults(d,e.target.value,[]);
@@ -568,13 +613,27 @@ modal.addEventListener('submit',async e => {
   const form=e.target;
   const data = new FormData(form);
   const v=Object.fromEntries(data);
-  const submit = form.querySelector('button[type=submit]');
+  const submit = e.submitter || form.querySelector('button[type=submit]');
   if (submit?.disabled) return;
   if (submit) submit.disabled=true;
   $('#form-error').textContent='';
   try {
     if ('name' in v && !v.name.trim()) throw Error('Escribe un nombre.');
     switch (form.id) {
+      case 'appearance': {
+        const style=appearanceDraft(form);
+        if (!validStyle(style)) throw Error('Colores de estilo no válidos.');
+        if (submit?.value==='save') {
+          const name=v.presetName.trim();
+          if(!name) throw Error('Escribe un nombre para el preset.');
+          const presets=d.prefs.stylePresets ||= [];
+          const existing=presets.find(p=>p.name.toLocaleLowerCase()===name.toLocaleLowerCase());
+          if(existing) { if(!confirm('¿Actualizar el preset «'+existing.name+'»?'))return; existing.style=normalizeStyle(style); }
+          else { if(presets.length>=40)throw Error('Máximo de 40 presets personales.'); presets.push({id:'custom-'+crypto.randomUUID(),name,style:normalizeStyle(style)}); }
+          applyStyle(style); toast('Preset guardado.'); return appearanceDialog();
+        }
+        applyStyle(style); modal.close(); toast('Estilo aplicado.'); return;
+      }
       case 'login': return await connect(form,v);
       case 'search': {
         if (!session || !v.q.trim()) return;
@@ -607,6 +666,17 @@ modal.addEventListener('submit',async e => {
 });
 document.addEventListener('change',async e => {
   const t = e.target;
+  if(t.id==='appearance-preset') {
+    const preset=allStyles(d.prefs).find(p=>p.id===t.value);
+    if(preset) {
+      const form=$('#appearance');
+      for(const [key,value] of Object.entries(preset.style))form.elements[key].value=value;
+      form.elements.presetName.value=preset.id.startsWith('custom-')?preset.name:'';
+      applyStyle(preset.style);
+    }
+    previewAppearance(); return;
+  }
+  if(t.closest('#appearance')) { previewAppearance(); return; }
   if (t.id === 'upload' && t.files.length) {
     try {
       if (t.files[0].size > 3500000) throw Error();
