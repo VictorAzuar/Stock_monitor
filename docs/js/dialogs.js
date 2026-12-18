@@ -44,19 +44,20 @@ export function settings(d,origin,connected,diag) {
 }
 export function collectionMenu(d) { show('Dashboards',sidebar(d) + '<div class="section">' + action('manage','Gestionar colección','more') + '</div>','drawer'); }
 export function displayOptions(d) { show('Visualización',viewOptions(d),'','view-options'); }
-export function appearance(d) {
+export function appearance(d,saved=false) {
   const p=d.prefs, style=selectedStyle(p), presets=allStyles(p), match=matchingStyle(p);
   const name=presets.find(x=>x.id===match && x.id.startsWith('custom-'))?.name || '';
-  const color=(key,label)=>`<label class="color-field"><span>${label}</span><input type="color" name="${key}" value="${style[key]}"></label>`;
-  show('Estilo y presets',`<form id="appearance">
+  const color=(key,label)=>`<div class="color-field"><label for="color-${key}">${label}</label><div class="row"><input type="color" id="color-${key}" name="${key}" value="${style[key]}"><input class="color-hex" data-hex="${key}" aria-label="Hexadecimal de ${label}" value="${style[key]}" pattern="#[0-9a-fA-F]{6}" maxlength="7" required spellcheck="false"></div></div>`;
+  show('Estilo y presets',`<form id="appearance" data-edit-id="${esc(match.startsWith('custom-')?match:'')}">
     <label>Preset<select id="appearance-preset"><option value="">Personalizado</option>${presets.map(x=>`<option value="${esc(x.id)}" ${match===x.id?'selected':''}>${esc(x.name)}</option>`).join('')}</select></label>
     <label>Fondo<select name="theme">${options({dark:'Oscuro',light:'Claro'},style.theme)}</select></label>
     <div class="palette-fields">${color('accent','Estilo de interfaz')}${color('text','Texto')}${color('positive','Gráfica positiva')}${color('negative','Gráfica negativa')}</div>
     <div class="style-preview" id="style-preview"><div class="row"><strong>NVDA</strong><span>+0,8 %</span></div><div class="preview-trends"><i></i><i></i></div><span class="preview-button">Vista previa</span></div>
     <small>Los colores se ajustan si es necesario para mantener el contraste.</small>
-    <button class="primary" type="submit" value="apply">Aplicar estilo</button>
-    <label>Nombre del preset<input name="presetName" value="${esc(name)}" maxlength="64" placeholder="Mi estilo"></label>
-    <div class="actions"><button type="submit" value="save">Guardar preset</button>${action('delete-preset','Eliminar preset','','danger')}</div>
+    <label>Nombre del preset (opcional)<input name="presetName" value="${esc(name)}" maxlength="64" placeholder="Personalizado"></label>
+    <button class="primary" type="submit" value="save">Guardar y aplicar</button>
+    ${saved?'<small role="status" class="save-status">Estilo guardado en este dispositivo.</small>':''}
+    <div class="actions">${action('delete-preset','Eliminar preset','','danger')}</div>
     </form>`,'','appearance');
 }
 export function manage(d) {

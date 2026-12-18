@@ -1,10 +1,10 @@
 const prefix = 'tensorthal-stock-shell-';
-const cacheName = prefix + '0.1.0-8';
+const cacheName = prefix + '0.1.0-9';
 const shell = [
   './', './index.html', './manifest.webmanifest', './css/styles.css',
   './assets/mark.svg', './assets/icon-192.png', './assets/icon-512.png', './assets/maskable.png',
   './assets/brands.js', './vendor/charts.mjs',
-  ...['app','appearance','analytics','config','charts','dialogs','icons','market-data','market-cache','news','storage','dashboards','view'].map(file => './js/' + file + '.js')
+  ...['app','appearance','calendar','analytics','config','charts','dialogs','icons','market-data','market-cache','news','storage','dashboards','view'].map(file => './js/' + file + '.js')
 ].map(path => new URL(path,self.registration.scope).href);
 
 self.addEventListener('install', e => e.waitUntil((async () => {

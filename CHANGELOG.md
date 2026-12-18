@@ -1,5 +1,12 @@
 # Cambios
 
+## Calendario interactivo y estilos persistentes · 18 de diciembre de 2026
+
+- Eventos primero en tarjetas normales, compactas y detalles.
+- Nueva vista Calendario con zoom por escala (cuatro meses / cuatro semanas / siete días), navegación y gesto de pinza; muestra fechas y tickers de eventos reales, con estados de cobertura. Reutiliza el endpoint de resultados, sin consultar históricos ni noticias.
+- Guardar y aplicar en un único paso, nombres opcionales, edición del preset personal por ID, campos hexadecimales sincronizados y confirmación de persistencia.
+- Control de pantalla completa en Visualización con alternativa de instalación PWA.
+
 ## Presets de color y calendario · 18 de diciembre de 2026
 
 - Seis estilos iniciales (Original, TensorThal azul, TensorThal verde bursátil, Midnight, Slate claro y Sand claro), con fondo, color de interfaz, texto y subida/bajada configurables. Vista previa, aplicación y presets personales persistentes; contraste automático y redibujado sin nuevas consultas.

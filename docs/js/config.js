@@ -1,6 +1,6 @@
 export const VERSION = '0.1.0';
 export const windows = { '24h': '24 h', session: 'Sesión', '5d': '5 d', '1m': '1 m', '3m': '3 m', '6m': '6 m', '1y': '1 a', '5y': '5 a' };
-export const modes = { cards: 'Tarjetas', normalized: 'Rentabilidad', delta: 'Delta', smooth: 'Delta suavizada' };
+export const modes = { cards: 'Tarjetas', normalized: 'Rentabilidad', delta: 'Delta', smooth: 'Delta suavizada', calendar:'Calendario' };
 export const markets = { all: 'Todos los mercados', US: 'Estados Unidos', EU: 'Europa', DE: 'Alemania · Xetra', ES: 'España · BME', UK: 'Reino Unido', AS: 'Asia' };
 export const refreshOptions = [0, 5, 15, 30, 60];
 export const us = mic => ['XNAS','XNYS','XNGS','XNMS','XNCM','ARCX','XASE','BATS'].includes(mic);

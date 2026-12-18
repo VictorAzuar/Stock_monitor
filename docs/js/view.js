@@ -51,6 +51,7 @@ export function header(d,connected,diag) {
 }
 export function controls(d,count) {
   const p = d.prefs;
+  if(p.mode==='calendar') return '';
   return `<div class="filters time-controls"><div class="segments" role="group" aria-label="Ventana temporal">${Object.entries(windows).map(([k,v]) =>
       `<button data-act="window" data-id="${k}" aria-pressed="${p.window === k}">${v}</button>`).join('')}</div>
     ${btn('quick-mode',p.mode === 'cards' ? 'bars' : 'grid',p.mode === 'cards' ? 'Comparar rentabilidad' : 'Volver a tarjetas','quick-mode')}</div>
@@ -60,10 +61,11 @@ export function viewOptions(d) {
   const p = d.prefs;
   return `<div class="stack">
     <label>Visualización<select data-pref="mode">${options(modes,p.mode)}</select></label>
-    ${p.mode !== 'cards' ? `<label>Divisa de comparación<select data-pref="currency">${options({local:'Divisa local',EUR:'EUR',USD:'USD'},p.currency)}</select></label>${p.mode === 'smooth' ? `<label>Periodos de la media<input aria-label="Periodos de la media" data-pref="sma" type="number" min="2" max="50" value="${p.sma}"></label>` : ''}<details><summary>Cómo se calcula</summary><p class="hint">${p.mode === 'normalized' ? 'Base 0 % en la primera muestra válida de cada serie.' : 'Cambio entre muestras consecutivas. Se omiten los saltos intradía.'} ${p.currency === 'local' ? 'En divisa local, sin conversión.' : 'Solo con cambios de la misma fecha o intervalo.'}</p></details>` : ''}
+    ${!['cards','calendar'].includes(p.mode) ? `<label>Divisa de comparación<select data-pref="currency">${options({local:'Divisa local',EUR:'EUR',USD:'USD'},p.currency)}</select></label>${p.mode === 'smooth' ? `<label>Periodos de la media<input aria-label="Periodos de la media" data-pref="sma" type="number" min="2" max="50" value="${p.sma}"></label>` : ''}<details><summary>Cómo se calcula</summary><p class="hint">${p.mode === 'normalized' ? 'Base 0 % en la primera muestra válida de cada serie.' : 'Cambio entre muestras consecutivas. Se omiten los saltos intradía.'} ${p.currency === 'local' ? 'En divisa local, sin conversión.' : 'Solo con cambios de la misma fecha o intervalo.'}</p></details>` : ''}
     ${p.mode === 'cards' ? `<label>Orden de tarjetas<select data-pref="sort">${options({gains:'Mayor subida',losses:'Mayor caída',custom:'Orden manual'},p.sort)}</select></label>
     <label>Densidad<select data-pref="layout">${options({normal:'Normal',compact:'Compacta'},p.layout)}</select></label>` : ''}
     ${action('appearance','Estilo y presets','theme')}
+    ${action('fullscreen',typeof document!=='undefined' && document.fullscreenElement?'Salir de pantalla completa':'Pantalla completa','expand')}
     <div class="actions">${action('manage','Gestionar colección','more')}${action('theme','Cambiar tema',p.theme === 'dark' ? 'theme' : 'moon')}</div>
     <p class="hint">Mercados activos: EE. UU. · Nasdaq, NYSE y otras bolsas compatibles. Las cotizaciones internacionales guardadas se conservan ocultas.</p>
     ${action('settings','Configuración y conexiones','settings')}</div>`;
@@ -98,13 +100,14 @@ export function feed(d,a,record,showAll,connected,inDialog=false) {
   const errors = record?.feed?.issues || [];
   const calendar=calendarState(record,events.length,connected);
   return `<div class="feed">
-    <div class="row"><h3>Noticias</h3>${btn('manual','add','Añadir noticia o evento','',a.id)}</div>
-    ${news.slice(0,showAll ? undefined : 2).map(n => article(n,d,a)).join('') || `<small>${record?.loadingFeed ? 'Consultando…' : 'Sin titulares disponibles'}</small>`}
-    ${!inDialog && news.length > 2 ? action('more-news',showAll ? 'Ver menos' : 'Ver todas (' + news.length + ')','','text',a.id) : ''}
-    <div class="events">${events.length ? '<h3>Próximos eventos</h3>' + events.slice(0,5).map(n => article(n,d,a)).join('') :
+    <div class="row"><h3>Próximos eventos</h3>${btn('manual','add','Añadir noticia o evento','',a.id)}</div>
+    <div class="events first-events">${events.length ? events.slice(0,inDialog?undefined:5).map(n => article(n,d,a)).join('') :
       `<small>${esc(calendar.label)}${record?.feed?.eventError ? ' · '+esc(describe(record.feed.eventError)) : ''}</small>`}</div>
     ${events.length && record?.feed?.eventStatus!=='ok' ? `<small>${esc(calendar.label)}</small>` : ''}
-    ${inDialog ? '<small class="hint">El calendario automático contiene resultados empresariales publicados por Finnhub (hasta 90 días según cobertura).</small>' : ''}
+    <div class="news-after-events"><h3>Noticias</h3>
+    ${news.slice(0,showAll ? undefined : 2).map(n => article(n,d,a)).join('') || `<small>${record?.loadingFeed ? 'Consultando…' : 'Sin titulares disponibles'}</small>`}
+    ${!inDialog && news.length > 2 ? action('more-news',showAll ? 'Ver menos' : 'Ver todas (' + news.length + ')','','text',a.id) : ''}</div>
+    ${inDialog ? '<small class="hint">Calendario automático de resultados de Finnhub (hasta 90 días según cobertura).</small>' : ''}
     ${compactIssues(errors,!!(news.length||events.length))}</div>`;
 }
 
@@ -125,9 +128,9 @@ export function compactFeed(d,a,record,connected) {
   if (!connected && !news.length && !events.length) return '';
   const count = list => record?.loadingFeed ? '…' : list.length;
   const calendar=calendarState(record,events.length,connected);
-  return `<button class="compact-feed" data-act="open-feed" data-id="${esc(a.id)}" aria-label="Noticias y próximos eventos de ${esc(a.ticker)}">
-    <span>${icon('news')}Noticias <b>${count(news)}</b></span>
+  return `<button class="compact-feed" data-act="open-feed" data-id="${esc(a.id)}" aria-label="Eventos y noticias de ${esc(a.ticker)}">
     <span title="${esc(calendar.label)}" aria-label="Eventos: ${esc(calendar.label)}">${icon('calendar')}Eventos <b>${esc(calendar.count)}</b></span>
+    <span>${icon('news')}Noticias <b>${count(news)}</b></span>
     ${record?.feed?.issues?.length ? '<small class="error">Cobertura parcial</small>' : ''}
   </button>`;
 }

@@ -1,0 +1,55 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {validDay,calendarPeriods,shiftCalendar,calendarTargets,calendarEvents,fetchCalendar,calendarView} from '../docs/js/calendar.js';
+import {newDashboard,validate} from '../docs/js/dashboards.js';
+import {feed,compactFeed} from '../docs/js/view.js';
+import {saveCustomStyle,matchingStyle,classicStyle,builtInStyles} from '../docs/js/appearance.js';
+import {save,load} from '../docs/js/storage.js';
+test('calendar zoom uses calendar dates, Monday weeks, leap days and year boundaries',()=>{
+  const months=calendarPeriods('2027-12-18','months');
+  assert.equal(months.length,4);
+  assert.equal(months[0].start,'2027-12-01');assert.equal(months[3].end,'2028-03-31');
+  assert.equal(months[2].days.length,29);
+  assert.equal(calendarPeriods('2026-12-18','weeks')[0].start,'2026-12-14');
+  assert.equal(calendarPeriods('2026-12-18','days').at(-1).end,'2026-12-24');
+  assert.equal(shiftCalendar('2026-12-18','months',1),'2027-04-01');
+  assert.equal(shiftCalendar('2026-12-18','weeks',-1),'2026-11-20');
+  assert.ok(!validDay('2027-02-29'));assert.ok(validDay('2028-02-29'));
+});
+test('calendar aggregates actual events per issuer and never asks for quotes or history',async()=>{
+  const d=newDashboard();
+  const a=d.instruments.find(a=>a.id==='XNAS:NVDA'), b=d.instruments.find(a=>a.id==='XNYS:ORCL');
+  const targets=calendarTargets(d,[a,a,b]);
+  assert.equal(targets.length,2);
+  const calls=[];
+  const data=await fetchCalendar({request:async(...args)=>{calls.push(args);return [{id:'e1',kind:'event',headline:'Resultados financieros',eventDate:'2027-01-20',source:'Finnhub',provider:'fh',timing:'amc'},{id:'invalid',kind:'event',eventDate:'2027-02-30'}];}},targets[0]);
+  assert.equal(data.events.length,1);assert.equal(calls.length,1);assert.equal(calls[0][0],'events');assert.equal(calls[0][3],21600);
+  const records=new Map([[a.entity,data]]);
+  const rows=calendarEvents(d,targets,records);
+  assert.equal(rows.length,1);assert.deepEqual(rows[0].tickers,['NVDA']);
+  const html=calendarView(d,targets,records,'2026-12-18','months',true);
+  assert.match(html,/2027-01-20/);assert.match(html,/NVDA/);assert.match(html,/Tras cierre/);assert.match(html,/Consultando 1 emisores/);
+});
+test('events precede news in compact cards, normal cards and detail',()=>{
+  const d=newDashboard(),a=d.instruments.find(a=>a.id==='XNAS:NVDA');
+  const record={feed:{eventStatus:'ok',entries:[{id:'n',entity:a.entity,kind:'news',headline:'NOTICIA X',publishedAt:1,source:'Test'},{id:'e',entity:a.entity,kind:'event',headline:'EVENTO X',eventDate:'2099-01-01',source:'Test'}]}};
+  for(const detail of [false,true]){const html=feed(d,a,record,true,true,detail);assert.ok(html.indexOf('EVENTO X')<html.indexOf('NOTICIA X'));}
+  const compact=compactFeed(d,a,record,true);assert.ok(compact.indexOf('Eventos <b>')<compact.indexOf('Noticias <b>'));
+});
+test('save and edit an unnamed custom preset via stable ID; reload keeps exact raw colors',()=>{
+  const d=newDashboard(),p=d.prefs;
+  const first=saveCustomStyle(p,{...classicStyle('dark'),accent:'#603399'},'');
+  assert.equal(first.name,'Personalizado');
+  const edited=saveCustomStyle(p,{...first.style,accent:'#604499'},first.id,'');
+  assert.equal(edited.id,first.id);assert.equal(p.stylePresets.length,1);
+  p.style=edited.style;p.theme=edited.style.theme;
+  const store=new Map();const storage={setItem:(k,v)=>store.set(k,v),getItem:k=>store.get(k)};
+  save(d,storage);const restored=load(storage);
+  assert.equal(restored.prefs.style.accent,'#604499');
+  assert.equal(matchingStyle(restored.prefs),first.id);
+  const same=saveCustomStyle(restored.prefs,builtInStyles[0].style,'');
+  restored.prefs.style=same.style;restored.prefs.theme=same.style.theme;
+  assert.equal(matchingStyle(restored.prefs),same.id);
+  restored.prefs.mode='calendar';restored.prefs.calendarScale='weeks';
+  assert.equal(validate(restored).prefs.calendarScale,'weeks');assert.equal(validate(restored).prefs.mode,'calendar');
+});

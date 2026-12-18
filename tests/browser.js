@@ -65,6 +65,11 @@ try {
   await page.reload(); await page.waitForSelector('.card');
   assert.equal(await page.evaluate(()=>document.documentElement.style.getPropertyValue('--button-fill')),'#663399');
   await act('view-options','#top'); await act('appearance','#modal');
+  await page.fill('#appearance [data-hex=accent]','#664499');
+  await page.tap('#appearance button[value=save]');
+  assert.equal(await page.locator('#appearance-preset option:checked').innerText(),'Mi preset');
+  assert.equal(await page.locator('#appearance-preset option').filter({hasText:'Mi preset'}).count(),1);
+  assert.equal(await page.evaluate(()=>document.documentElement.style.getPropertyValue('--button-fill')),'#664499');
   await page.selectOption('#appearance-preset','slate-light'); await close();
   assert.equal(await page.locator('html').getAttribute('data-theme'),'light');
   await act('view-options','#top'); await act('appearance','#modal');
@@ -166,6 +171,8 @@ try {
   // Populated dashboard with deterministic monthly data, not real provider calls.
   await page.unroute(worker + '/**');
   const end=Math.floor(Date.now()/1800000)*1800;
+  const eventDate=new Date(Date.now()+14*86400000).toISOString().slice(0,10);
+  const marketCalls=[];
   const mockPoints=Array.from({ length:1000 },(_,i) => ({
     time:end-(999-i)*1800,close:120+i/100+Math.sin(i/18)*3
   }));
@@ -175,10 +182,12 @@ try {
       'Access-Control-Allow-Headers':'Authorization','Access-Control-Allow-Methods':'GET, OPTIONS'};
     if (req.method()==='OPTIONS') return route.fulfill({ status:204,headers });
     const asset=url.searchParams.get('asset');
+    marketCalls.push(path);
     const data=path.endsWith('/diagnostics') ? { td:{configured:true,ok:true},fh:{configured:true,ok:true} }
       : path.endsWith('/series') ? { asset,provider:'td',currency:'USD',interval:'30min',timeKind:'utc',retrievedAt:end,points:mockPoints.map((p,i)=>({...p,close:120+i*(asset==='XNAS:NVDA'?0.04:asset==='XNAS:AMD'?-0.04:0.01)})) }
       : path.endsWith('/quotes') ? url.searchParams.get('assets').split(',').map(asset => ({
           asset,provider:'td',currency:'USD',price:130,previousClose:128,time:end,open:true }))
+      : path.endsWith('/events') ? [{id:'earnings-'+asset,kind:'event',headline:'Resultados de prueba',source:'Finnhub',provider:'fh',eventDate,timing:'amc'}]
       : path.endsWith('/news') ? [{ id:'test-'+asset,headline:'Titular de prueba',source:'Prueba',kind:'news',provider:'fh',publishedAt:end }]
       : [];
     await route.fulfill({ status:200,headers,json:{schemaVersion:1,data} });
@@ -203,6 +212,8 @@ try {
   await page.waitForFunction(() => [...document.querySelectorAll('.compact-feed b')].some(el => Number(el.textContent)>0));
   await act('open-feed','.card');
   await page.getByText('Titular de prueba',{exact:true}).first().waitFor();
+  await page.getByText('Resultados de prueba',{exact:true}).first().waitFor();
+  assert.ok((await page.locator('#modal .feed').innerText()).indexOf('Resultados de prueba')<(await page.locator('#modal .feed').innerText()).indexOf('Titular de prueba'));
   await close();
   await viewPref('layout','normal');
   await page.waitForSelector('#board:not(.compact) .headline');
@@ -218,7 +229,25 @@ try {
   await act('chart-zoom','#modal');
   await fullPlot.waitFor();
   await close();
-  console.log('✓ Populated dashboard, compact cards, news detail and original layout');
+  await page.waitForTimeout(300);
+  await viewPref('mode','calendar');
+  await page.waitForSelector('.calendar-event');
+  assert.equal(await page.locator('.calendar-periods.months .calendar-period').count(),4);
+  await page.waitForFunction(()=>!document.querySelector('.calendar-meta')?.textContent.includes('Consultando'));
+  const countBefore=marketCalls.length;
+  await page.locator('[data-act=calendar-scale][data-id=weeks]').tap();
+  assert.equal(await page.locator('.calendar-periods.weeks .calendar-period').count(),4);
+  await page.locator('[data-act=calendar-scale][data-id=months]').tap();
+  await page.locator('[data-act=calendar-day][data-id="'+eventDate+'"]').tap();
+  assert.equal(await page.locator('.calendar-periods.days .calendar-period').count(),7);
+  assert.ok(await page.locator('.calendar-event').count()>0);
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390);
+  assert.equal(marketCalls.length,countBefore);
+  await act('quick-mode','#board'); await page.waitForSelector('.card');
+  await act('view-options','#top');
+  assert.equal(await page.locator('#modal [data-act=fullscreen]').count(),1);
+  await close();
+  console.log('✓ Populated dashboard, event order, calendar zoom, fullscreen control and original layout');
 
 
   // Exercise renderer mechanics independently of the app and its financial data sources.

@@ -1,4 +1,5 @@
-import { applyAppearance, allStyles, selectedStyle, classicStyle, validStyle, normalizeStyle } from './appearance.js';
+import { calendarView, calendarTargets, fetchCalendar, shiftCalendar, validDay, today, scales } from './calendar.js';
+import { applyAppearance, allStyles, selectedStyle, classicStyle, validStyle, normalizeStyle, saveCustomStyle } from './appearance.js';
 import { availableAsset, noProviderCoverage } from './config.js';
 import { current, instrument, addInstrument, createCollection, newDashboard, move, validate } from './dashboards.js';
 import { load, save, snapshot, download, csv, workerOrigin, endpointKey, rememberKey } from './storage.js';
@@ -20,6 +21,8 @@ let rankFrame=0, rankScan=null, rankTouch=new Set();
 const hidden = new Set(), more = new Set(), records = new Map(), cards = new Map(), visible = new Set();
 const retries = new Map();
 const unavailable = new Set();
+const calendarRecords=new Map();
+let calendarAnchor=today(), calendarPinch=null;
 
 function toast(message) {
   clearTimeout(toastTimer);
@@ -46,9 +49,11 @@ try {
 for (const id of d.prefs.hidden) hidden.add(id);
 function persist() {
   d.prefs.hidden=[...hidden];
+  let stored=true;
   try { save(d); }
-  catch { toast('Sin espacio en el almacenamiento local. Exporta el panel.'); }
+  catch { stored=false; toast('No se pudo guardar en el almacenamiento local. Exporta el panel.'); }
   snapshot(structuredClone(d)).catch(() => toast('Copia de IndexedDB no disponible.'));
+  return stored;
 }
 function invalidate() {
   epoch++;
@@ -56,7 +61,7 @@ function invalidate() {
   cancelAnimationFrame(rankFrame); rankFrame=0; rankScan=null; rankTouch.clear();
   for (const id of retries.values()) clearTimeout(id);
   retries.clear();
-  records.clear();
+  records.clear(); calendarRecords.clear();
   session?.dropQueue();
 }
 function resetTimer() {
@@ -77,19 +82,22 @@ function previewAppearance(form=$('#appearance')) {
   const preview=$('#style-preview');
   if (preview) applyAppearance(preview,{theme:form.elements.theme.value,style:appearanceDraft(form)});
   const del=form.querySelector('[data-act=delete-preset]');
-  if(del) del.disabled=!$('#appearance-preset').value.startsWith('custom-');
+  if(del) del.disabled=!form.dataset.editId;
 }
-function applyStyle(style) {
+function applyStyle(style,id='') {
   if(!validStyle(style)) throw Error('Colores de estilo no válidos.');
   d.prefs.style=normalizeStyle(style);
   d.prefs.theme=style.theme;
-  persist();
+  d.prefs.stylePresetId=id;
+  const stored=persist();
   setAppearance();
   if(d.prefs.mode==='cards') for(const a of assets) paint(a,'price');
+  else if(d.prefs.mode==='calendar') paintCalendar();
   else plotComparison();
+  return stored;
 }
-function appearanceDialog() {
-  dialogs.appearance(d);
+function appearanceDialog(saved=false) {
+  dialogs.appearance(d,saved);
   previewAppearance();
 }
 function render() {
@@ -99,13 +107,13 @@ function render() {
   dispose(board);
   cards.clear();
   const p = d.prefs;
-  assets = current(d).assets.map(id => instrument(d,id)).filter(a => availableAsset(a) && !unavailable.has(a.id));
+  assets = current(d).assets.map(id => instrument(d,id)).filter(a => availableAsset(a) && (p.mode==='calendar'||!unavailable.has(a.id)));
   setAppearance();
   $('#top').innerHTML = header(d,!!session,diag);
   $('#rail').innerHTML = sidebar(d);
   $('#controls').innerHTML = controls(d,assets.length);
   $('#connection').innerHTML = notice(!!session,origin,diag);
-  board.className = p.mode === 'cards' ? 'grid' + (p.layout === 'compact' ? ' compact' : '') : 'compare';
+  board.className = p.mode === 'cards' ? 'grid' + (p.layout === 'compact' ? ' compact' : '') : p.mode==='calendar'?'calendar-board':'compare';
   board.replaceChildren();
   if (!assets.length) {
     board.innerHTML = `<div class="empty"><b>${current(d).assets.some(id=>unavailable.has(id)) ? 'Sin activos con cobertura en esta ventana' : current(d).assets.length ? 'Sin activos de EE. UU. en esta colección' : 'Colección vacía'}</b>
@@ -131,6 +139,8 @@ function render() {
     }
     scheduleOrder();
     startRankScan();
+  } else if(p.mode==='calendar') {
+    paintCalendar(); loadCalendar();
   } else {
     plotComparison();
     assets.filter(a => !hidden.has(a.id)).forEach(a => fetchCard(a));
@@ -144,6 +154,7 @@ function saveRender(close=true) {
 }
 function refresh() {
   if (document.hidden || !session) return;
+  if(d.prefs.mode==='calendar'){loadCalendar();resetTimer();return;}
   for (const a of assets) {
     if (d.prefs.mode === 'cards' ? visible.has(a.id) || a.id === expanded : !hidden.has(a.id)) fetchCard(a);
   }
@@ -245,6 +256,7 @@ function paintPrice(node,a,r,full=false) {
   if (full) compareChart = chart;
 }
 function paint(a,part='all') {
+  if(d.prefs.mode==='calendar')return;
   if (d.prefs.mode !== 'cards') {
     cancelAnimationFrame(frame);
     frame = requestAnimationFrame(plotComparison);
@@ -266,7 +278,7 @@ function paint(a,part='all') {
   }
 }
 function plotComparison() {
-  if (d.prefs.mode === 'cards') return;
+  if (['cards','calendar'].includes(d.prefs.mode)) return;
   dispose(board);
   const view = comparison(d,assets,records,hidden,!!session);
   board.innerHTML = view.html;
@@ -275,6 +287,50 @@ function plotComparison() {
     onCursor:s => { const out=board.querySelector('.cursor'); if (out) out.textContent=s; }
   });
 }
+const calendarScale=()=>d.prefs.calendarScale||'months';
+function paintCalendar() {
+  if(d.prefs.mode!=='calendar'||!assets.length)return;
+  board.innerHTML=calendarView(d,calendarTargets(d,assets),calendarRecords,calendarAnchor,calendarScale(),!!session);
+}
+function loadCalendar() {
+  if(!session||document.hidden||d.prefs.mode!=='calendar')return;
+  const api=session, run=epoch;
+  for(const target of calendarTargets(d,assets)) {
+    if(!target.listing) { calendarRecords.set(target.entity,{status:'unsupported',events:[]}); continue; }
+    const previous=calendarRecords.get(target.entity);
+    if(previous?.status==='loading')continue;
+    calendarRecords.set(target.entity,{status:'loading',events:previous?.events||[]});
+    fetchCalendar(api,target).then(result=>{
+      if(epoch===run&&api===session)calendarRecords.set(target.entity,result);
+    }).catch(error=>{
+      if(epoch===run&&api===session)calendarRecords.set(target.entity,{status:'error',events:previous?.events||[],message:describe(error)});
+    }).finally(()=>{if(epoch===run&&api===session)paintCalendar();});
+  }
+  paintCalendar();
+}
+function zoomCalendar(scale,anchor) {
+  if(!Object.hasOwn(scales,scale))return;
+  if(validDay(anchor))calendarAnchor=anchor;
+  d.prefs.calendarScale=scale;
+  persist(); paintCalendar();
+}
+board.addEventListener('touchstart',e=>{
+  if(d.prefs.mode!=='calendar'||e.touches.length!==2)return;
+  const [a,b]=e.touches;
+  calendarPinch={distance:Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY),used:false,anchor:e.target.closest('[data-act=calendar-day]')?.dataset.id};
+  if(e.cancelable)e.preventDefault();
+},{passive:false});
+board.addEventListener('touchmove',e=>{
+  if(!calendarPinch||e.touches.length!==2||d.prefs.mode!=='calendar')return;
+  if(e.cancelable)e.preventDefault();
+  if(calendarPinch.used||!calendarPinch.distance)return;
+  const [a,b]=e.touches, ratio=Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY)/calendarPinch.distance;
+  const list=Object.keys(scales),next=list.indexOf(calendarScale())+(ratio>1.3?1:ratio<.75?-1:0);
+  if(next>=0&&next<list.length&&list[next]!==calendarScale()) {
+    calendarPinch.used=true;zoomCalendar(list[next],calendarPinch.anchor);
+  }
+},{passive:false});
+for(const event of ['touchend','touchcancel'])board.addEventListener(event,()=>{calendarPinch=null;},{passive:true});
 function expand(a) {
   expanded = a.id;
   expandedZoom=false;
@@ -442,13 +498,29 @@ async function click(act,id) {
   const a = instrument(d,id);
   const c = current(d);
   switch (act) {
+    case 'calendar-scale': return zoomCalendar(id);
+    case 'calendar-day': return zoomCalendar('days',id);
+    case 'calendar-drill': return zoomCalendar(calendarScale()==='months'?'weeks':'days',id);
+    case 'calendar-prev': calendarAnchor=shiftCalendar(calendarAnchor,calendarScale(),-1);return paintCalendar();
+    case 'calendar-next': calendarAnchor=shiftCalendar(calendarAnchor,calendarScale(),1);return paintCalendar();
+    case 'calendar-today': calendarAnchor=today();return paintCalendar();
+    case 'fullscreen': {
+      modal.close();
+      try {
+        if(document.fullscreenElement) await document.exitFullscreen();
+        else if(document.fullscreenEnabled&&document.documentElement.requestFullscreen) await document.documentElement.requestFullscreen();
+        else return toast('Tu navegador no permite pantalla completa. En Chrome usa Instalar aplicación o Añadir a pantalla de inicio.');
+      } catch {toast('No se pudo activar pantalla completa. Prueba a instalar la aplicación desde Chrome.');}
+      return;
+    }
     case 'view-options': return dialogs.displayOptions(d);
     case 'appearance': return appearanceDialog();
     case 'delete-preset': {
-      const id=$('#appearance-preset')?.value;
+      const id=$('#appearance')?.dataset.editId;
       if (!id?.startsWith('custom-')) return;
       if(!confirm('¿Eliminar este preset guardado?'))return;
       d.prefs.stylePresets=(d.prefs.stylePresets||[]).filter(p=>p.id!==id);
+      if(d.prefs.stylePresetId===id)d.prefs.stylePresetId='';
       persist(); return appearanceDialog();
     }
     case 'quick-mode': d.prefs.mode = d.prefs.mode === 'cards' ? 'normalized' : 'cards'; break;
@@ -488,7 +560,7 @@ async function click(act,id) {
     }
     case 'refresh':
       if (!session) return dialogs.settings(d,origin,false);
-      if (unavailable.size) { unavailable.clear(); render(); }
+      if (unavailable.size && d.prefs.mode!=='calendar') { unavailable.clear(); render(); }
       else refresh();
       return toast('Actualizando activos visibles…');
     case 'theme': {
@@ -557,7 +629,7 @@ async function click(act,id) {
       return;
     case 'open-feed':
       expanded=a.id;
-      show(a.ticker + ' · Noticias y eventos',`<div class="feed-content">${feed(d,a,records.get(a.id),true,!!session,true)}</div>`,'','feed');
+      show(a.ticker + ' · Eventos y noticias',`<div class="feed-content">${feed(d,a,records.get(a.id),true,!!session,true)}</div>`,'','feed');
       if (!records.has(a.id) || records.get(a.id).rankOnly) fetchCard(a);
       return;
     case 'expand': return expand(a);
@@ -598,9 +670,24 @@ modal.addEventListener('close',() => {
   expanded=null;
   dispose(modal); modal.replaceChildren();
 });
+function syncColorInput(t) {
+  const form=$('#appearance');
+  if(!form||t.id==='appearance-preset')return;
+  const key=t.dataset.hex||t.name;
+  if(['accent','text','positive','negative'].includes(key)){
+    const picker=form.elements[key], hex=form.querySelector('[data-hex="'+key+'"]');
+    if(t.dataset.hex) { if(/^#[0-9a-f]{6}$/i.test(t.value))picker.value=t.value; }
+    else if(hex)hex.value=picker.value;
+  }
+  if(['theme','accent','text','positive','negative'].includes(key)){
+    if(!form.dataset.editId)$('#appearance-preset').value='';
+    form.querySelector('.save-status')?.remove();
+    previewAppearance(form);
+  }
+}
 modal.addEventListener('input',e => {
-  if(e.target.closest('#appearance') && ['accent','text','positive','negative','theme'].includes(e.target.name)) {
-    $('#appearance-preset').value=''; previewAppearance();
+  if(e.target.closest('#appearance')) {
+    syncColorInput(e.target);
   }
   if (e.target.name === 'q') {
     remote=[];
@@ -623,16 +710,11 @@ modal.addEventListener('submit',async e => {
       case 'appearance': {
         const style=appearanceDraft(form);
         if (!validStyle(style)) throw Error('Colores de estilo no válidos.');
-        if (submit?.value==='save') {
-          const name=v.presetName.trim();
-          if(!name) throw Error('Escribe un nombre para el preset.');
-          const presets=d.prefs.stylePresets ||= [];
-          const existing=presets.find(p=>p.name.toLocaleLowerCase()===name.toLocaleLowerCase());
-          if(existing) { if(!confirm('¿Actualizar el preset «'+existing.name+'»?'))return; existing.style=normalizeStyle(style); }
-          else { if(presets.length>=40)throw Error('Máximo de 40 presets personales.'); presets.push({id:'custom-'+crypto.randomUUID(),name,style:normalizeStyle(style)}); }
-          applyStyle(style); toast('Preset guardado.'); return appearanceDialog();
-        }
-        applyStyle(style); modal.close(); toast('Estilo aplicado.'); return;
+        const saved=saveCustomStyle(d.prefs,style,form.dataset.editId,v.presetName||'');
+        const stored=applyStyle(saved.style,saved.id);
+        appearanceDialog(stored);
+        if(!stored)report('Estilo aplicado, pero no se pudo guardar localmente. Exporta el panel.');
+        return;
       }
       case 'login': return await connect(form,v);
       case 'search': {
@@ -670,13 +752,19 @@ document.addEventListener('change',async e => {
     const preset=allStyles(d.prefs).find(p=>p.id===t.value);
     if(preset) {
       const form=$('#appearance');
-      for(const [key,value] of Object.entries(preset.style))form.elements[key].value=value;
-      form.elements.presetName.value=preset.id.startsWith('custom-')?preset.name:'';
-      applyStyle(preset.style);
+      for(const [key,value] of Object.entries(preset.style)){
+        form.elements[key].value=value;
+        const hex=form.querySelector('[data-hex="'+key+'"]');if(hex)hex.value=value;
+      }
+      form.dataset.editId=preset.id.startsWith('custom-')?preset.id:'';
+      form.elements.presetName.value=form.dataset.editId?preset.name:'';
+      form.querySelector('.save-status')?.remove();
+      if(!applyStyle(preset.style,preset.id))report('No se pudo guardar el preset activo localmente.');
     }
+    if(!preset) {const form=$('#appearance');form.dataset.editId='';form.elements.presetName.value='';}
     previewAppearance(); return;
   }
-  if(t.closest('#appearance')) { previewAppearance(); return; }
+  if(t.closest('#appearance')) { syncColorInput(t); previewAppearance(); return; }
   if (t.id === 'upload' && t.files.length) {
     try {
       if (t.files[0].size > 3500000) throw Error();

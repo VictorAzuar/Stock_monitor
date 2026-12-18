@@ -33,7 +33,31 @@ export const selectedStyle = prefs => normalizeStyle(prefs.style,prefs.theme);
 export const allStyles = prefs => [...builtInStyles,...normalizePresets(prefs.stylePresets)];
 export function matchingStyle(prefs) {
   const style=selectedStyle(prefs);
-  return allStyles(prefs).find(p=>['theme',...fields].every(k=>p.style[k]===style[k]))?.id || '';
+  const matches=p=>['theme',...fields].every(k=>p.style[k]===style[k]);
+  const presets=allStyles(prefs);
+  return presets.find(p=>p.id===prefs.stylePresetId&&matches(p))?.id || presets.find(matches)?.id || '';
+}
+export function saveCustomStyle(prefs,style,editingId,name='') {
+  if(!validStyle(style))throw Error('Colores de estilo no válidos.');
+  const presets=normalizePresets(prefs.stylePresets);
+  const old=presets.find(p=>p.id===editingId);
+  name=name.trim();
+  if(name.length>64)throw Error('El nombre del preset es demasiado largo.');
+  if(!name){
+    name=old?.name||'Personalizado';
+    for(let i=2;!old&&presets.some(p=>p.name.toLowerCase()===name.toLowerCase());i++)name='Personalizado '+i;
+  }
+  if(presets.some(p=>p.id!==old?.id&&p.name.toLowerCase()===name.toLowerCase()))throw Error('Ya existe un preset con ese nombre.');
+  const saved={id:old?.id||'custom-'+crypto.randomUUID(),name,style:normalizeStyle(style)};
+  if(old)presets[presets.indexOf(old)]=saved;
+  else {
+    if(presets.length>=40)throw Error('Máximo de 40 presets personales.');
+    presets.push(saved);
+  }
+  prefs.stylePresets=presets;
+  prefs.stylePresetId=saved.id;
+  return saved;
+
 }
 
 function rgb(color) { return [1,3,5].map(i=>parseInt(color.slice(i,i+2),16)); }
