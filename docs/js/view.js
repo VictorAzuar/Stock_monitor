@@ -1,4 +1,4 @@
-import { availableAsset, colorFor, modes, providers, windows } from './config.js';
+import { availableAsset, colorFor, modes, providers, windows, secondaryMode } from './config.js';
 import { current, instrument } from './dashboards.js';
 import { badge, icon } from './icons.js';
 import { change, clip, compare, convert, quality, timeLabel, valid } from './analytics.js';
@@ -51,10 +51,11 @@ export function header(d,connected,diag) {
 }
 export function controls(d,count) {
   const p = d.prefs;
-  if(p.mode==='calendar') return '';
+  if(p.mode==='calendar') return count ? '' : `<div class="row calendar-return">${btn('quick-mode','grid','Volver a tarjetas')}</div>`;
+  const next=secondaryMode(p);
   return `<div class="filters time-controls"><div class="segments" role="group" aria-label="Ventana temporal">${Object.entries(windows).map(([k,v]) =>
       `<button data-act="window" data-id="${k}" aria-pressed="${p.window === k}">${v}</button>`).join('')}</div>
-    ${btn('quick-mode',p.mode === 'cards' ? 'bars' : 'grid',p.mode === 'cards' ? 'Comparar rentabilidad' : 'Volver a tarjetas','quick-mode')}</div>
+    ${btn('quick-mode',p.mode === 'cards' ? (next==='calendar'?'calendar':'bars') : 'grid',p.mode === 'cards' ? 'Ver '+modes[next] : 'Volver a tarjetas','quick-mode')}</div>
     <small id="rank-status" class="rank-status" role="status"></small>`;
 }
 export function viewOptions(d) {

@@ -1,5 +1,11 @@
 # Cambios
 
+## Navegación con memoria y calendario agregado · 18 de diciembre de 2026
+
+- Tarjetas como vista principal; botón rápido recuerda la última vista secundaria, Calendario por defecto.
+- Calendario agregado por mes o semana, con agenda de eventos y zoom al detalle diario de lunes a domingo.
+- Selector temporal fijo al hacer scroll; cabecera principal desplazable.
+
 ## Calendario interactivo y estilos persistentes · 18 de diciembre de 2026
 
 - Eventos primero en tarjetas normales, compactas y detalles.

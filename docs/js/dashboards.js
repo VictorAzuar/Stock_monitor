@@ -1,5 +1,5 @@
 import { normalizeStyle, normalizePresets } from './appearance.js';
-import { markets, modes, windows, refreshOptions, us } from './config.js';
+import { markets, modes, windows, refreshOptions, us, secondaryMode } from './config.js';
 
 const locations = {
   XNAS: ['Nasdaq', 'USD', 'America/New_York'], XNYS: ['NYSE', 'USD', 'America/New_York'],
@@ -48,7 +48,7 @@ export function newDashboard() {
   relate('TSM','NVDA AMD');
   relate('ASML','NVDA AMD INTC TSM AVGO MU');
   return { schemaVersion:1, entities,instruments,collections,relations,overrides:[],manual:[],
-    prefs:{ collection:collections[0].id, market:'all', mode:'cards', layout:'normal', sort:'gains', window:'24h', theme:'dark', sma:5, refresh:0, currency:'local', hidden:[] } };
+    prefs:{ collection:collections[0].id, market:'all', mode:'cards', lastSecondary:'calendar', layout:'normal', sort:'gains', window:'24h', theme:'dark', sma:5, refresh:0, currency:'local', hidden:[] } };
 }
 
 export const current = d => d.collections.find(c => c.id === d.prefs.collection);
@@ -123,7 +123,7 @@ export function validate(data) {
   ok(Object.hasOwn(markets,p.market) && Object.hasOwn(modes,p.mode) && Object.hasOwn(windows,p.window));
   ok(['light','dark'].includes(p.theme) && Number.isInteger(p.sma) && p.sma >= 2 && p.sma <= 50);
   ok(refreshOptions.includes(p.refresh) && ['local','EUR','USD'].includes(p.currency));
-  const prefs = { collection:ref(cs,p.collection), market:p.market, mode:p.mode, layout:p.layout === 'compact' ? 'compact' : 'normal', sort:['gains','losses','custom'].includes(p.sort)?p.sort:'gains', window:p.window,
+  const prefs = { collection:ref(cs,p.collection), market:p.market, mode:p.mode, lastSecondary:secondaryMode(p), layout:p.layout === 'compact' ? 'compact' : 'normal', sort:['gains','losses','custom'].includes(p.sort)?p.sort:'gains', window:p.window,
     theme:p.theme, style:p.style ? normalizeStyle({...p.style,theme:p.theme},p.theme) : null, stylePresets:normalizePresets(p.stylePresets), stylePresetId:typeof p.stylePresetId==='string' && /^[a-z0-9-]{1,70}$/i.test(p.stylePresetId)?p.stylePresetId:'', calendarScale:['months','weeks','days'].includes(p.calendarScale)?p.calendarScale:'months', sma:p.sma, refresh:p.refresh, currency:p.currency, hidden:refs(ins,p.hidden || []) };
   return { schemaVersion:1, entities, instruments, collections, relations, overrides, manual, prefs };
 }

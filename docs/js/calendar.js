@@ -20,7 +20,7 @@ export function calendarPeriods(anchor,scale) {
     const start=monthStart(anchor,i), next=monthStart(start,1), length=(date(next)-date(start))/DAY;
     return {start,end:addDays(next,-1),days:range(start,length),offset:(date(start).getUTCDay()+6)%7};
   });
-  const start=scale==='weeks'?weekStart(anchor):anchor;
+  const start=weekStart(anchor);
   return Array.from({length:scale==='weeks'?4:7},(_,i)=>{
     const day=addDays(start,i*(scale==='weeks'?7:1));
     return {start:day,end:addDays(day,scale==='weeks'?6:0),days:range(day,scale==='weeks'?7:1),offset:0};
@@ -63,20 +63,14 @@ const dayLabel=day=>format(day,{weekday:'short',day:'numeric',month:'short'});
 const monthLabel=day=>format(day,{month:'long',year:'numeric'});
 const short=day=>format(day,{day:'numeric',month:'short'});
 const timing={bmo:'Antes de apertura',amc:'Tras cierre',dmh:'Durante sesión'};
-function eventRow(e) {
+function eventRow(e,scale) {
   const url=/^https?:\/\//i.test(e.url)?e.url:null;
-  return `<div class="calendar-event"><b>${esc(e.tickers.join(' · '))}</b><div><span>${url?`<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(e.headline)}</a>`:esc(e.headline)}</span><small>${esc(short(e.eventDate))} · ${esc(e.source)}${timing[e.timing]?' · '+esc(timing[e.timing]):''}</small></div></div>`;
+  return `<div class="calendar-event"><b>${esc(e.tickers.join(' · '))}</b><div><span>${url?`<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(e.headline)}</a>`:esc(e.headline)}</span><small>${scale==='days'?esc(short(e.eventDate)):`<button class="calendar-date" data-act="calendar-day" data-id="${e.eventDate}" aria-label="Ver semana de ${esc(dayLabel(e.eventDate))}">${esc(short(e.eventDate))}</button>`} · ${esc(e.source)}${timing[e.timing]?' · '+esc(timing[e.timing]):''}</small></div></div>`;
 }
 export function calendarView(d,targets,records,anchor,scale,connected) {
   const events=calendarEvents(d,targets,records);
   const periods=calendarPeriods(anchor,scale);
-  const byDay=new Map();
-  for(const e of events){if(!byDay.has(e.eventDate))byDay.set(e.eventDate,[]);byDay.get(e.eventDate).push(e);}
   const todays=today();
-  const dayCell=day=>{
-    const rows=byDay.get(day)||[],code=rows.map(e=>e.tickers.join('/')).join(', ');
-    return `<button class="calendar-cell ${day===todays?'today':''} ${rows.length?'has-event':''}" data-act="calendar-day" data-id="${day}" aria-label="${esc(dayLabel(day))}${code?' · '+esc(code):''}"><span>${date(day).getUTCDate()}</span>${rows.length?`<small class="calendar-ticker">${esc(rows[0].tickers[0])}</small>${rows.length>1?`<i>+${rows.length-1}</i>`:''}`:''}</button>`;
-  };
   const fullPeriod=p=>events.filter(e=>e.eventDate>=p.start&&e.eventDate<=p.end);
   const status=targets.filter(t=>t.listing);
   const pending=connected?status.filter(t=>!records.has(t.entity)||records.get(t.entity).status==='loading').length:0;
@@ -88,9 +82,8 @@ export function calendarView(d,targets,records,anchor,scale,connected) {
     <div class="calendar-periods ${scale}">${periods.map(p=>{
       const rows=fullPeriod(p);
       const title=scale==='months'?monthLabel(p.start):scale==='weeks'?short(p.start)+' – '+short(p.end):dayLabel(p.start);
-      return `<section class="calendar-period"><div class="row calendar-heading">${scale==='days'?`<h3>${esc(title)}</h3>`:`<button class="calendar-drill" data-act="calendar-drill" data-id="${p.start}">${esc(title)}${icon('right')}</button>`}<small>${rows.length||''}</small></div>
-        ${scale!=='days'?`<div class="calendar-grid">${['L','M','X','J','V','S','D'].map(x=>`<small class="calendar-weekday">${x}</small>`).join('')}${'<span></span>'.repeat(p.offset)}${p.days.map(dayCell).join('')}</div>`:''}
-        <div class="calendar-agenda">${rows.map(eventRow).join('')||`<small class="calendar-empty">${esc(p.start>addDays(todays,90)?'Fuera del horizonte automático':emptyLabel)}</small>`}</div></section>`;
+      return `<section class="calendar-period ${p.start<=todays&&todays<=p.end?'current-period':''}" data-period="${p.start}"><div class="row calendar-heading">${scale==='days'?`<h3>${esc(title)}</h3>`:`<button class="calendar-drill" data-act="calendar-drill" data-id="${p.start}">${esc(title)}${icon('right')}</button>`}<small>${rows.length ? rows.length+' '+(rows.length===1?'evento':'eventos') : ''}</small></div>
+        <div class="calendar-agenda">${rows.map(e=>eventRow(e,scale)).join('')||`<small class="calendar-empty">${esc(p.start>addDays(todays,90)?'Fuera del horizonte automático':emptyLabel)}</small>`}</div></section>`;
     }).join('')}</div>
     <div class="calendar-meta"><small>${pending?'Consultando '+pending+' emisores…':!connected?'Sin conexión · eventos manuales':!status.length?'Calendario automático no aplicable para estos activos':failures.length?'Cobertura parcial · '+failures.length+' emisores sin consultar':'Calendario de resultados de Finnhub · hasta 90 días según cobertura'}</small>
     ${failures.length?`<details class="data-issues"><summary>Ver incidencias</summary>${failures.map(t=>`<small>${esc(t.tickers.join(', '))} · ${esc(records.get(t.entity)?.message||'No disponible')}</small>`).join('')}</details>`:''}</div>`;

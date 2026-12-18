@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {validDay,calendarPeriods,shiftCalendar,calendarTargets,calendarEvents,fetchCalendar,calendarView} from '../docs/js/calendar.js';
 import {newDashboard,validate} from '../docs/js/dashboards.js';
-import {feed,compactFeed} from '../docs/js/view.js';
+import {secondaryMode,setMode,toggleMode} from '../docs/js/config.js';
+import {feed,compactFeed,controls} from '../docs/js/view.js';
 import {saveCustomStyle,matchingStyle,classicStyle,builtInStyles} from '../docs/js/appearance.js';
 import {save,load} from '../docs/js/storage.js';
 test('calendar zoom uses calendar dates, Monday weeks, leap days and year boundaries',()=>{
@@ -11,7 +12,7 @@ test('calendar zoom uses calendar dates, Monday weeks, leap days and year bounda
   assert.equal(months[0].start,'2027-12-01');assert.equal(months[3].end,'2028-03-31');
   assert.equal(months[2].days.length,29);
   assert.equal(calendarPeriods('2026-12-18','weeks')[0].start,'2026-12-14');
-  assert.equal(calendarPeriods('2026-12-18','days').at(-1).end,'2026-12-24');
+  assert.equal(calendarPeriods('2026-12-18','days').at(-1).end,'2026-12-20');
   assert.equal(shiftCalendar('2026-12-18','months',1),'2027-04-01');
   assert.equal(shiftCalendar('2026-12-18','weeks',-1),'2026-11-20');
   assert.ok(!validDay('2027-02-29'));assert.ok(validDay('2028-02-29'));
@@ -29,6 +30,16 @@ test('calendar aggregates actual events per issuer and never asks for quotes or 
   assert.equal(rows.length,1);assert.deepEqual(rows[0].tickers,['NVDA']);
   const html=calendarView(d,targets,records,'2026-12-18','months',true);
   assert.match(html,/2027-01-20/);assert.match(html,/NVDA/);assert.match(html,/Tras cierre/);assert.match(html,/Consultando 1 emisores/);
+  assert.doesNotMatch(html,/calendar-grid|calendar-cell/);
+  assert.equal((html.match(/<section class="calendar-period/g)||[]).length,4);
+  const weekly=calendarView(d,targets,records,'2027-01-20','weeks',true);
+  assert.doesNotMatch(weekly,/calendar-grid|calendar-cell/);
+  assert.match(weekly,/NVDA/);
+  const daily=calendarView(d,targets,records,'2027-01-20','days',true);
+  assert.equal((daily.match(/<section class="calendar-period/g)||[]).length,7);
+  assert.match(daily,/data-period="2027-01-18"/);
+  assert.match(daily,/NVDA/);
+
 });
 test('events precede news in compact cards, normal cards and detail',()=>{
   const d=newDashboard(),a=d.instruments.find(a=>a.id==='XNAS:NVDA');
@@ -52,4 +63,21 @@ test('save and edit an unnamed custom preset via stable ID; reload keeps exact r
   assert.equal(matchingStyle(restored.prefs),same.id);
   restored.prefs.mode='calendar';restored.prefs.calendarScale='weeks';
   assert.equal(validate(restored).prefs.calendarScale,'weeks');assert.equal(validate(restored).prefs.mode,'calendar');
+});
+
+test('quick toggle defaults to calendar and persists the last secondary including legacy migration',()=>{
+  const d=newDashboard(),p=d.prefs;
+  assert.equal(secondaryMode(p),'calendar');
+  assert.match(controls(d,3),/Ver Calendario/);
+  toggleMode(p);assert.equal(p.mode,'calendar');
+  toggleMode(p);assert.equal(p.mode,'cards');
+  setMode(p,'smooth');toggleMode(p);assert.equal(p.mode,'cards');
+  assert.equal(p.lastSecondary,'smooth');
+  assert.match(controls(d,3),/Ver Delta suavizada/);
+  const store=new Map(),storage={setItem:(k,v)=>store.set(k,v),getItem:k=>store.get(k)};
+  save(d,storage);const restored=load(storage);
+  toggleMode(restored.prefs);assert.equal(restored.prefs.mode,'smooth');
+  setMode(restored.prefs,'cards');toggleMode(restored.prefs);assert.equal(restored.prefs.mode,'smooth');
+  delete p.lastSecondary;assert.equal(validate(d).prefs.lastSecondary,'calendar');
+  p.mode='delta';assert.equal(validate(d).prefs.lastSecondary,'delta');
 });

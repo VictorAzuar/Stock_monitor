@@ -1,6 +1,6 @@
 import { calendarView, calendarTargets, fetchCalendar, shiftCalendar, validDay, today, scales } from './calendar.js';
 import { applyAppearance, allStyles, selectedStyle, classicStyle, validStyle, normalizeStyle, saveCustomStyle } from './appearance.js';
-import { availableAsset, noProviderCoverage } from './config.js';
+import { availableAsset, noProviderCoverage, setMode, toggleMode } from './config.js';
 import { current, instrument, addInstrument, createCollection, newDashboard, move, validate } from './dashboards.js';
 import { load, save, snapshot, download, csv, workerOrigin, endpointKey, rememberKey } from './storage.js';
 import { align, clip, isoDate, quality, seconds, rankAssets } from './analytics.js';
@@ -317,7 +317,7 @@ function zoomCalendar(scale,anchor) {
 board.addEventListener('touchstart',e=>{
   if(d.prefs.mode!=='calendar'||e.touches.length!==2)return;
   const [a,b]=e.touches;
-  calendarPinch={distance:Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY),used:false,anchor:e.target.closest('[data-act=calendar-day]')?.dataset.id};
+  calendarPinch={distance:Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY),used:false,anchor:e.target.closest('[data-act=calendar-day]')?.dataset.id || e.target.closest('[data-period]')?.dataset.period};
   if(e.cancelable)e.preventDefault();
 },{passive:false});
 board.addEventListener('touchmove',e=>{
@@ -523,7 +523,7 @@ async function click(act,id) {
       if(d.prefs.stylePresetId===id)d.prefs.stylePresetId='';
       persist(); return appearanceDialog();
     }
-    case 'quick-mode': d.prefs.mode = d.prefs.mode === 'cards' ? 'normalized' : 'cards'; break;
+    case 'quick-mode': toggleMode(d.prefs); break;
     case 'chart-zoom': {
       if (!expanded || modal.dataset.kind !== 'expanded') return;
       const range=compareChart?.timeScale().getVisibleLogicalRange();
@@ -784,6 +784,7 @@ document.addEventListener('change',async e => {
   const pref=t.dataset.pref;
   if (!pref) return;
   if (pref === 'market') return;
+  if (pref==='mode') { setMode(d.prefs,t.value); return saveRender(); }
   d.prefs[pref]=pref === 'sma' ? Math.min(50,Math.max(2,Math.round(+t.value))) : pref === 'refresh' ? +t.value : t.value;
   if (pref === 'layout') {
     d.prefs.layout = t.value === 'compact' ? 'compact' : 'normal';
