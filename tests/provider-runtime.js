@@ -48,5 +48,23 @@ try {
   assert.equal((await redirected.json()).error.code,'NETWORK');
   assert.equal(calls.length,3);
   assert.ok(calls.every(path => path === 'finnhub.io/api/v1/company-news'));
+  const origin='https://victorazuar.github.io';
+  const guestReq=(path,credential,body,cookie)=>edge.dispatchFetch('https://worker.example/v1/'+path,{
+    method:body?'POST':'GET',headers:{Origin:origin,...(credential?{Authorization:'Bearer '+credential}:{}),...(cookie?{Cookie:cookie}:{}),...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})
+  });
+  const created=await guestReq('invites',token,{action:'create',name:'Runtime test'});
+  assert.equal(created.status,200);
+  const invite=(await created.json()).data;
+  assert.equal(invite.enabled,false);
+  assert.equal((await guestReq('session',invite.code,{})).status,403);
+  assert.equal((await guestReq('invites',token,{action:'enable',confirm:true})).status,200);
+  const login=await guestReq('session',invite.code,{});
+  assert.equal(login.status,200);
+  const cookie=login.headers.get('Set-Cookie').split(';')[0];
+  assert.equal((await guestReq('access',null,null,cookie)).status,200);
+  assert.equal((await guestReq('invites',null,null,cookie)).status,403);
+  assert.equal((await guestReq('invites',token,{action:'revoke',id:invite.users[0].id})).status,200);
+  assert.equal((await guestReq('access',null,null,cookie)).status,401);
+  console.log('Guest access, cookie, ownership and revocation passed in workerd.');
   console.log('Both providers, news, earnings and redirect rejection passed in workerd with stubbed upstreams.');
 } finally { await edge.dispose(); }

@@ -15,16 +15,38 @@ export const addDays=(day,n)=>iso(new Date(date(day).getTime()+n*DAY));
 export function monthStart(day,n=0) { const d=date(day); d.setUTCDate(1); d.setUTCMonth(d.getUTCMonth()+n); return iso(d); }
 export const weekStart=day=>addDays(day,-(date(day).getUTCDay()+6)%7);
 const range=(start,n)=>Array.from({length:n},(_,i)=>addDays(start,i));
+export function isoWeek(day) {
+  const thursday=date(addDays(weekStart(day),3)),year=thursday.getUTCFullYear();
+  const first=weekStart(year+'-01-04');
+  return {year,week:1+Math.round((date(weekStart(day))-date(first))/(7*DAY))};
+}
+export function calendarPeriod(anchor,scale) {
+  const start=scale==='months'?monthStart(anchor):scale==='weeks'?weekStart(anchor):anchor;
+  const length=scale==='months'?(date(monthStart(start,1))-date(start))/DAY:scale==='weeks'?7:1;
+  return {start,end:addDays(start,length-1),days:range(start,length),offset:scale==='months'?(date(start).getUTCDay()+6)%7:0};
+}
+export function shiftPeriod(anchor,scale,direction) {
+  if(scale==='months'){
+    const start=monthStart(anchor,direction);
+    const length=(date(monthStart(start,1))-date(start))/DAY;
+    return addDays(start,Math.min(date(anchor).getUTCDate(),length)-1);
+  }
+  return addDays(anchor,direction*(scale==='weeks'?7:1));
+}
 export function calendarPeriods(anchor,scale) {
-  if(scale==='months')return Array.from({length:4},(_,i)=>{
-    const start=monthStart(anchor,i), next=monthStart(start,1), length=(date(next)-date(start))/DAY;
-    return {start,end:addDays(next,-1),days:range(start,length),offset:(date(start).getUTCDay()+6)%7};
-  });
-  const start=weekStart(anchor);
-  return Array.from({length:scale==='weeks'?4:7},(_,i)=>{
-    const day=addDays(start,i*(scale==='weeks'?7:1));
-    return {start:day,end:addDays(day,scale==='weeks'?6:0),days:range(day,scale==='weeks'?7:1),offset:0};
-  });
+  const start=scale==='days'?weekStart(anchor):anchor;
+  return Array.from({length:scale==='days'?7:4},(_,i)=>calendarPeriod(shiftPeriod(start,scale,i),scale));
+}
+export function expandedPeriods(anchor,scale) {
+  return Array.from({length:7},(_,i)=>calendarPeriod(shiftPeriod(anchor,scale,i-3),scale));
+}
+export function focusPeriod(anchor,scale,start) {
+  const p=calendarPeriod(start,scale);
+  if(anchor>=p.start&&anchor<=p.end)return anchor;
+  if(today()>=p.start&&today()<=p.end)return today();
+  if(scale==='months')return addDays(start,Math.min(date(anchor).getUTCDate(),p.days.length)-1);
+  if(scale==='weeks')return addDays(start,(date(anchor).getUTCDay()+6)%7);
+  return start;
 }
 export function shiftCalendar(anchor,scale,direction) {
   return scale==='months'?monthStart(anchor,direction*4):addDays(anchor,direction*(scale==='weeks'?28:7));
@@ -67,22 +89,34 @@ function eventRow(e,scale) {
   const url=/^https?:\/\//i.test(e.url)?e.url:null;
   return `<div class="calendar-event"><b>${esc(e.tickers.join(' · '))}</b><div><span>${url?`<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(e.headline)}</a>`:esc(e.headline)}</span><small>${scale==='days'?esc(short(e.eventDate)):`<button class="calendar-date" data-act="calendar-day" data-id="${e.eventDate}" aria-label="Ver semana de ${esc(dayLabel(e.eventDate))}">${esc(short(e.eventDate))}</button>`} · ${esc(e.source)}${timing[e.timing]?' · '+esc(timing[e.timing]):''}</small></div></div>`;
 }
-export function calendarView(d,targets,records,anchor,scale,connected) {
-  const events=calendarEvents(d,targets,records);
-  const periods=calendarPeriods(anchor,scale);
+const periodTitle=(p,scale)=>{
+  if(scale==='months')return monthLabel(p.start);
+  if(scale==='weeks'){const {week,year}=isoWeek(p.start);return 'Semana '+week+' · '+year+' · '+short(p.start)+' – '+short(p.end);}
+  return dayLabel(p.start);
+};
+function dayGrid(p,rows,scale,todays) {
+  if(scale==='days')return '';
+  const weekdays=['L','M','X','J','V','S','D'];
+  return `<div class="calendar-day-grid" role="group" aria-label="Días del periodo">${weekdays.map(x=>`<small class="calendar-weekday">${x}</small>`).join('')}${'<span></span>'.repeat(p.offset)}${p.days.map(day=>{
+    const events=rows.filter(e=>e.eventDate===day),tickers=[...new Set(events.flatMap(e=>e.tickers))];
+    return `<button class="calendar-day-cell ${day===todays?'today':''} ${events.length?'has-event':''}" data-act="calendar-day" data-id="${day}" aria-label="${esc(dayLabel(day))}${tickers.length?' · '+esc(tickers.join(', ')):''}" ${day===todays?'aria-current="date"':''}><span>${date(day).getUTCDate()}</span>${tickers.length?`<small>${esc(tickers[0])}${tickers.length>1?' +'+(tickers.length-1):''}</small>`:''}</button>`;
+  }).join('')}</div>`;
+}
+export function calendarView(d,targets,records,anchor,scale,connected,expanded=false) {
+  const events=calendarEvents(d,targets,records),periods=expanded?expandedPeriods(anchor,scale):calendarPeriods(anchor,scale);
   const todays=today();
   const fullPeriod=p=>events.filter(e=>e.eventDate>=p.start&&e.eventDate<=p.end);
   const status=targets.filter(t=>t.listing);
   const pending=connected?status.filter(t=>!records.has(t.entity)||records.get(t.entity).status==='loading').length:0;
   const failures=status.filter(t=>records.get(t.entity)?.status==='error');
   const emptyLabel=pending?'Consultando…':!connected?'Sin eventos manuales':!status.length?'Calendario automático no aplicable':failures.length?'Sin eventos cargados · cobertura parcial':'Sin eventos publicados';
-  const label=scale==='months'?monthLabel(periods[0].start)+' – '+monthLabel(periods.at(-1).end):short(periods[0].start)+' – '+short(periods.at(-1).end)+' '+date(periods.at(-1).end).getUTCFullYear();
-  return `<div class="calendar-toolbar"><div class="row calendar-zoom-row"><div class="segments" role="group" aria-label="Zoom del calendario">${Object.entries(scales).map(([k,v])=>`<button data-act="calendar-scale" data-id="${k}" aria-pressed="${scale===k}">${v}</button>`).join('')}</div>
-    ${btn('quick-mode','grid','Volver a tarjetas')}</div><div class="row calendar-nav">${btn('calendar-prev','left','Periodo anterior')}<b>${esc(label)}</b>${btn('calendar-next','right','Periodo siguiente')}${action('calendar-today','Hoy','','text')}</div></div>
-    <div class="calendar-periods ${scale}">${periods.map(p=>{
-      const rows=fullPeriod(p);
-      const title=scale==='months'?monthLabel(p.start):scale==='weeks'?short(p.start)+' – '+short(p.end):dayLabel(p.start);
-      return `<section class="calendar-period ${p.start<=todays&&todays<=p.end?'current-period':''}" data-period="${p.start}"><div class="row calendar-heading">${scale==='days'?`<h3>${esc(title)}</h3>`:`<button class="calendar-drill" data-act="calendar-drill" data-id="${p.start}">${esc(title)}${icon('right')}</button>`}<small>${rows.length ? rows.length+' '+(rows.length===1?'evento':'eventos') : ''}</small></div>
+  const label=expanded?periodTitle(calendarPeriod(anchor,scale),scale):scale==='months'?monthLabel(periods[0].start)+' – '+monthLabel(periods.at(-1).end):short(periods[0].start)+' – '+short(periods.at(-1).end)+' '+date(periods.at(-1).end).getUTCFullYear();
+  return `<div class="calendar-toolbar"><div class="row calendar-zoom-row"><div class="segments" role="group" aria-label="Resolución del calendario">${Object.entries(scales).map(([k,v])=>`<button data-act="calendar-scale" data-id="${k}" aria-pressed="${scale===k}">${v}</button>`).join('')}</div>
+    ${btn('quick-mode','grid','Volver a tarjetas')}</div><div class="row calendar-nav">${btn('calendar-prev','left','Periodo anterior')}<b id="calendar-range">${esc(label)}</b>${btn('calendar-next','right','Periodo siguiente')}${action('calendar-today','Hoy','','text')}</div></div>
+    <div class="calendar-periods ${scale} ${expanded?'calendar-carousel':'calendar-collapsed'}" ${expanded?'tabindex="0" aria-label="Desliza horizontalmente para cambiar de periodo"':''}>${periods.map(p=>{
+      const rows=fullPeriod(p),current=p.start<=todays&&todays<=p.end,title=periodTitle(p,scale);
+      return `<section class="calendar-period ${current?'current-period':''}" data-period="${p.start}" data-title="${esc(title)}"><button class="calendar-heading calendar-disclosure" data-act="${expanded?'calendar-collapse':'calendar-expand'}" data-id="${p.start}" aria-expanded="${expanded}"><span>${esc(title)}${current?' <small class="calendar-current-label">Hoy</small>':''}</span><small>${rows.length?rows.length+' '+(rows.length===1?'evento':'eventos'):''}</small>${icon('down')}</button>
+        ${expanded?dayGrid(p,rows,scale,todays):''}
         <div class="calendar-agenda">${rows.map(e=>eventRow(e,scale)).join('')||`<small class="calendar-empty">${esc(p.start>addDays(todays,90)?'Fuera del horizonte automático':emptyLabel)}</small>`}</div></section>`;
     }).join('')}</div>
     <div class="calendar-meta"><small>${pending?'Consultando '+pending+' emisores…':!connected?'Sin conexión · eventos manuales':!status.length?'Calendario automático no aplicable para estos activos':failures.length?'Cobertura parcial · '+failures.length+' emisores sin consultar':'Calendario de resultados de Finnhub · hasta 90 días según cobertura'}</small>

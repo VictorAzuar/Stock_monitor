@@ -21,18 +21,18 @@ export function diagnostics(data) {
   return Object.entries(data || {}).map(([p,v]) =>
     `<div class="checkrow"><strong>${providers[p]}</strong><span class="${v.ok ? 'gain' : 'error'}">${v.ok ? 'Conexión verificada' : esc(describe(v.error))}</span></div>`).join('');
 }
-export function settings(d,origin,connected,diag) {
+export function settings(d,origin,connected,diag,role='unknown') {
   show('Configuración',`<form id="login" autocomplete="off">
     <h3>Conexión al Worker</h3>
     <label>URL del Worker<input type="url" required name="origin" value="${esc(origin)}" placeholder="https://stock-monitor-api.…workers.dev"
       spellcheck="false" autocapitalize="off" autocomplete="off"></label>
-    <label>Token de acceso<input type="password" name="token" autocomplete="off" required minlength="32" maxlength="256" placeholder="Token personal del Worker"></label>
+    <label>Código de acceso<input type="password" name="token" autocomplete="off" required minlength="32" maxlength="256" placeholder="Token personal o código de invitación"></label>
     <label class="inline"><input name="remember" type="checkbox" value="yes">Mantener sesión durante 30 días en este dispositivo</label>
     <p class="hint">Solo en un dispositivo de confianza. Si no activas esta opción, el token se borra al recargar. Las claves de los proveedores permanecen en Cloudflare.</p>
     ${submit(connected ? 'Volver a conectar' : 'Conectar y verificar')}
     </form>
     <div class="checks" id="diagnostics">${diagnostics(diag)}</div>
-    ${connected ? `<div class="actions">${action('diagnose','Verificar','refresh') }${action('logout','Cerrar sesión','','danger')}</div>` : ''}
+    ${connected ? `<div class="actions">${action('diagnose','Verificar','refresh') }${role!=='guest'?action('guests','Invitar compañeros','connect'):''}${action('logout','Cerrar sesión','','danger')}</div>` : ''}
     <div class="section"><h3>Preferencias</h3><label>Actualización con el panel visible
     <select data-pref="refresh">${options(Object.fromEntries(refreshOptions.map(n => [n,n ? 'Cada ' + n + ' minutos' : 'Solo manual'])),d.prefs.refresh)}</select></label>
     <p class="hint">Cada consulta puede consumir créditos. El Worker aplica caché y límites por proveedor.</p>
@@ -41,6 +41,21 @@ export function settings(d,origin,connected,diag) {
     <div class="actions">${action('transfer','Datos del panel','data') }
     <a class="button" href="https://github.com/VictorAzuar/Stock_monitor/blob/main/DEPLOYMENT.md" rel="noopener noreferrer" target="_blank">Guía de conexión ${icon('arrow')}</a></div>
     </div>`,'','settings');
+}
+export function guests(data,link='') {
+  show('Invitar compañeros',`<div class="stack">
+    <p class="hint">Acceso privado sin correo ni contraseña propia. Cada código es personal y revocable. Los invitados comparten los límites de tus proveedores.</p>
+    <div class="checkrow"><strong>Datos compartidos</strong><span class="${data.enabled?'gain':'muted'}">${data.enabled?'Habilitados':'Desactivados'}</span></div>
+    ${data.enabled?action('guests-disable','Desactivar acceso compartido','','danger'):`<form id="guests-enable"><label class="inline"><input name="confirm" type="checkbox" required>Confirmo que mis licencias de datos permiten compartirlos con terceros.</label><button type="submit">Habilitar acceso compartido</button></form>`}
+    <form id="guest-create"><label>Nombre o alias<input name="name" maxlength="60" required placeholder="Nombre del compañero"></label>${submit('Crear invitación')}</form>
+    ${link?`<div class="section stack"><strong>Enlace privado · cópialo ahora</strong><input id="guest-link" readonly value="${esc(link)}" aria-label="Enlace de invitación">${action('guest-copy','Copiar enlace','connect')}<small>El enlace es una credencial. Envíalo solo a su destinatario; no se puede recuperar después.</small></div>`:''}
+    <div class="section stack"><h3>Invitados (${data.users.length}/20)</h3>${data.users.map(u=>`<div class="row"><strong>${esc(u.name)}</strong>${action('guest-revoke','Revocar','','danger',u.id)}</div>`).join('')||'<small>No hay invitados.</small>'}</div>
+    </div>`,'','guests');
+}
+export function inviteLogin(origin) {
+  show('Acceso por invitación',`<form id="login"><p class="hint">Te han invitado a TensorThal Stock Monitor. No necesitas correo electrónico ni claves de proveedores.</p>
+  <input type="hidden" name="origin" value="${esc(origin)}"><input type="hidden" name="token" value="">
+  <label class="inline"><input name="remember" type="checkbox" value="yes" checked>Mantener sesión durante 30 días en este dispositivo</label>${submit('Acceder al monitor')}</form>`,'','invite');
 }
 export function collectionMenu(d) { show('Dashboards',sidebar(d) + '<div class="section">' + action('manage','Gestionar colección','more') + '</div>','drawer'); }
 export function displayOptions(d) { show('Visualización',viewOptions(d),'','view-options'); }

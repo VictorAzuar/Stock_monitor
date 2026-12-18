@@ -1,5 +1,10 @@
 # Cambios
 
+## Calendario desplegable e invitaciones privadas · 18 de diciembre de 2026
+
+- Agenda vertical comprimida; detalle mensual/semanal horizontal con fechas y tickers, semana ISO y día actual. El foco de fecha se conserva al cambiar la resolución; entrar en Calendario abre el mes actual.
+- Invitaciones privadas por alias con credencial aleatoria, sesiones revocables, gestión exclusiva del propietario y límites por invitado. Compartición desactivada inicialmente y habilitación explícita solo con licencia adecuada.
+
 ## Navegación con memoria y calendario agregado · 18 de diciembre de 2026
 
 - Tarjetas como vista principal; botón rápido recuerda la última vista secundaria, Calendario por defecto.

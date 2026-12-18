@@ -4,7 +4,7 @@ import { TabMarketCache } from './market-cache.js';
 
 const messages = {
   TOKEN_SETUP:'Falta configurar el token del Worker o tiene un formato inválido',
-  AUTH:'Token de sesión incorrecto', MISSING_KEY:'Falta la clave en Cloudflare',
+  AUTH:'Credencial incorrecta o acceso revocado', GUEST_DISABLED:'El propietario todavía no ha habilitado el acceso compartido', GUEST_LIMIT:'Máximo de 20 invitados', GUEST_QUOTA:'Límite de consultas de invitado', MISSING_KEY:'Falta la clave en Cloudflare',
   WORKER_URL:'Usa el origen HTTPS de stock-monitor-api en workers.dev, sin rutas ni parámetros',
   ORIGIN:'Origen no autorizado', PARAMETERS:'Parámetros no admitidos', ROUTE:'Ruta no disponible',
   PROVIDER_AUTH:'Clave rechazada por el proveedor', PLAN_OR_PERMISSION:'Plan o permisos insuficientes',
@@ -25,6 +25,7 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve,ms));
 
 export class Session {
   #token;
+  role = 'unknown';
   #cookie = false;
   #pending = new Map();
   #queue = [];
@@ -37,6 +38,7 @@ export class Session {
   constructor(origin, token) {
     this.origin = workerOrigin(origin);
     this.#token = token || '';
+    if(this.#token.startsWith('guest_'))this.role='guest';
   }
   useTabCache(enabled,store) {
     if (enabled) {
@@ -77,6 +79,18 @@ export class Session {
     this.dropQueue();
   }
   // The browser stores only an HttpOnly credential issued by the Worker.
+  async access(path='access',input) {
+    const response=await fetch(this.origin+'/v1/'+path,{
+      method:input?'POST':'GET',headers:{...(this.#cookie?{}:{Authorization:'Bearer '+this.#token}),...(input?{'Content-Type':'application/json'}:{})},
+      body:input?JSON.stringify(input):undefined,credentials:this.#cookie?'include':'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(10000)
+    });
+    const data=await response.json();
+    if(!response.ok||data.schemaVersion!==1||data.data==null)throw problem(data.error||{code:'OFFLINE'});
+    return data.data;
+  }
+  async identify() {
+    try {const result=await this.access();if(['owner','guest'].includes(result.role))this.role=result.role;}catch{/* Older backend or network issue. */}
+  }
   async #sessionCall(path,method='GET',bearer=false) {
     const response = await fetch(this.origin+'/v1/'+path,{
       method, headers:bearer ? { Authorization:'Bearer '+this.#token } : {},

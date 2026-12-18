@@ -1,6 +1,6 @@
 # TensorThal Stock Monitor
 
-**v0.1.0** · Monitor bursátil personal instalable en Android. Funciona con HTML, CSS y módulos JavaScript estáticos en GitHub Pages. Un Worker privado de Cloudflare consulta Twelve Data y Finnhub. El código y la interfaz son públicos. La API exige un token personal.
+**v0.1.0** · Monitor bursátil personal instalable en Android. Funciona con HTML, CSS y módulos JavaScript estáticos en GitHub Pages. Un Worker privado de Cloudflare consulta Twelve Data y Finnhub. El código y la interfaz son públicos. La API exige el token del propietario o un código de invitación individual autorizado.
 
 [Activación desde Android](DEPLOYMENT.md) · [Arquitectura y contrato de datos](ARCHITECTURE.md) · [Cambios](CHANGELOG.md) · [Licencia](LICENSE)
 
@@ -13,12 +13,18 @@
 
 Sin credenciales puedes organizar el panel y registrar noticias y eventos propios. Las tarjetas muestran que falta conectar. No hay un modo de simulación. La página puede abrirse sin conexión tras la primera carga. Para consultar mercado se necesita red y una sesión válida.
 
+## Invitaciones privadas (opcional)
+
+En Configuración → Invitar compañeros, el propietario puede crear hasta 20 códigos individuales mediante un alias, sin correo electrónico. Copia el enlace al crearlo y envíalo de forma privada: contiene una credencial reutilizable hasta que se revoque. El invitado abre el enlace y pulsa Acceder; puede recordar su sesión durante 30 días. No compartas tu token de propietario.
+
+El acceso compartido está **desactivado por defecto**. Habilítalo solamente si tus licencias permiten mostrar datos a terceros (los planes personales normalmente no lo permiten). Puedes preparar códigos sin habilitar datos, revocar un invitado o desactivar el acceso compartido completo. Las claves de proveedor siguen en Cloudflare; se almacenan únicamente hashes de los códigos y alias, con límites por invitado de 40 peticiones/minuto y 400/día más los presupuestos globales existentes. Los paneles y preferencias siguen locales a cada navegador. No hay registro público ni recuperación por correo.
+
 ## Uso del panel
 
 - **Colecciones.** Pulsa el título o el menú. Hay siete colecciones iniciales. Los tres puntos junto al título permiten crear, duplicar, renombrar, borrar y cambiar el orden.
 - **Añadir activo.** El botón **+** de la cabecera busca por nombre y ticker en el catálogo estadounidense. Con el Worker conectado puedes ampliar la búsqueda a Twelve Data; al seleccionar un símbolo se comprueba su histórico antes de añadirlo y se reutiliza el resultado. Puedes vincularlo a un emisor existente. El MIC distingue `XNAS:NVDA` de `XETR:NVD`. Las tarjetas identifican ADR y ETF. SPY, QQQ y FEZ representan índices mediante fondos y SOXX es un ETF.
 - **Estilo y presets.** En Visualización → Estilo y presets puedes elegir fondo claro/oscuro, acento, texto y colores de subida y bajada. Los seis estilos incluidos y hasta 40 presets personales se guardan en el panel y se incluyen en su exportación. Cambia cualquier color con el selector o el campo hexadecimal y pulsa Guardar y aplicar; si editas un preset personal conserva su identidad. La interfaz ajusta el contraste cuando un color no es legible.
-- **Calendario.** En Visualización → Calendario, consulta los resultados de emisores de la colección activa (sin pedir precios, históricos ni noticias). Vista agregada por cuatro meses, cuatro semanas o siete días (lunes a domingo); solo se muestran los días individuales en la escala diaria. Controles de navegación, zoom por gesto de pinza y por selección de mes o fecha. Solo se representan fechas reales de Finnhub o entradas manuales; el zoom no hace nuevas peticiones.
+- **Calendario.** En Visualización → Calendario, consulta los resultados de emisores de la colección activa (sin pedir precios, históricos ni noticias). Empieza en el mes actual con agenda vertical comprimida. Despliega un mes o semana para ver todos los días y desplaza horizontalmente entre periodos; vuelve a comprimir para recuperar la agenda. Semanas ISO numeradas, hoy destacado, cambio de escala sin perder la fecha y zoom por gesto de pinza. Solo se representan fechas reales de Finnhub o entradas manuales; el zoom no hace nuevas peticiones.
 - **Pantalla completa.** Visualización → Pantalla completa usa la API del navegador cuando está disponible. Si no está soportada, instala la PWA desde Chrome para ocultar la barra de navegación. La instalación no requiere repetirla con cada cambio: el service worker descarga las nuevas versiones al actualizar o abrir la aplicación; puede ser necesario volver a abrirla una vez.
 - **Eventos y noticias.** Usa el menú para registrar material propio o gestionar entidades y vínculos. En cada tarjeta, **⋯** cambia las entidades relacionadas o recupera las relaciones del emisor. Los titulares muestran fuente, fecha y procedencia directa o relacionada. Pulsa el titular para ir al original cuando exista enlace y **Resumen** para ampliar el texto disponible. El calendario automático de Finnhub consulta resultados empresariales hasta 90 días (30 si se rechaza la cobertura); un 0 significa respuesta válida sin eventos publicados, mientras que — indica calendario no disponible o no aplicable. No se estiman fechas.
 - **Orden de tarjetas.** Por defecto, mayor subida en la ventana elegida; también mayor caída u orden manual. Se mantiene la secuencia personalizada y los activos sin datos quedan al final.

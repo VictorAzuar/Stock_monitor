@@ -1,4 +1,4 @@
-import { calendarView, calendarTargets, fetchCalendar, shiftCalendar, validDay, today, scales } from './calendar.js';
+import { calendarView, calendarTargets, fetchCalendar, shiftCalendar, shiftPeriod, focusPeriod, validDay, today, scales } from './calendar.js';
 import { applyAppearance, allStyles, selectedStyle, classicStyle, validStyle, normalizeStyle, saveCustomStyle } from './appearance.js';
 import { availableAsset, noProviderCoverage, setMode, toggleMode } from './config.js';
 import { current, instrument, addInstrument, createCollection, newDashboard, move, validate } from './dashboards.js';
@@ -22,7 +22,8 @@ const hidden = new Set(), more = new Set(), records = new Map(), cards = new Map
 const retries = new Map();
 const unavailable = new Set();
 const calendarRecords=new Map();
-let calendarAnchor=today(), calendarPinch=null;
+let calendarAnchor=today(), calendarPinch=null, calendarExpanded=false, calendarScrollTimer, calendarSwiping=false, calendarDeferred=false;
+let previousMode;
 
 function toast(message) {
   clearTimeout(toastTimer);
@@ -107,6 +108,9 @@ function render() {
   dispose(board);
   cards.clear();
   const p = d.prefs;
+  if(p.mode!==previousMode){clearTimeout(calendarScrollTimer);calendarSwiping=false;calendarDeferred=false;}
+  if(p.mode==='calendar' && previousMode!=='calendar'){calendarAnchor=today();calendarExpanded=false;p.calendarScale='months';}
+  previousMode=p.mode;
   assets = current(d).assets.map(id => instrument(d,id)).filter(a => availableAsset(a) && (p.mode==='calendar'||!unavailable.has(a.id)));
   setAppearance();
   $('#top').innerHTML = header(d,!!session,diag);
@@ -140,7 +144,7 @@ function render() {
     scheduleOrder();
     startRankScan();
   } else if(p.mode==='calendar') {
-    paintCalendar(); loadCalendar();
+    paintCalendar(true); loadCalendar();
   } else {
     plotComparison();
     assets.filter(a => !hidden.has(a.id)).forEach(a => fetchCard(a));
@@ -288,10 +292,30 @@ function plotComparison() {
   });
 }
 const calendarScale=()=>d.prefs.calendarScale||'months';
-function paintCalendar() {
+function paintCalendar(force=false) {
   if(d.prefs.mode!=='calendar'||!assets.length)return;
-  board.innerHTML=calendarView(d,calendarTargets(d,assets),calendarRecords,calendarAnchor,calendarScale(),!!session);
+  if(calendarSwiping&&!force){calendarDeferred=true;return;}
+  clearTimeout(calendarScrollTimer);calendarSwiping=false;calendarDeferred=false;
+  board.innerHTML=calendarView(d,calendarTargets(d,assets),calendarRecords,calendarAnchor,calendarScale(),!!session,calendarExpanded);
+  const carousel=board.querySelector('.calendar-carousel');
+  if(carousel)carousel.scrollLeft=carousel.children[3].offsetLeft-carousel.children[0].offsetLeft;
 }
+board.addEventListener('scroll',e=>{
+  const carousel=e.target;
+  if(!carousel.classList?.contains('calendar-carousel')||!calendarExpanded)return;
+  const pages=[...carousel.children],offset=carousel.scrollLeft;
+  const index=pages.reduce((best,p,i)=>Math.abs(p.offsetLeft-pages[0].offsetLeft-offset)<Math.abs(pages[best].offsetLeft-pages[0].offsetLeft-offset)?i:best,0);
+  const page=pages[index];
+  if(!page)return;
+  calendarAnchor=focusPeriod(calendarAnchor,calendarScale(),page.dataset.period);
+  const title=$('#calendar-range');if(title)title.textContent=page.dataset.title;
+  calendarSwiping=true;clearTimeout(calendarScrollTimer);
+  calendarScrollTimer=setTimeout(()=>{
+    calendarSwiping=false;
+    if(calendarDeferred||index===0||index===pages.length-1)paintCalendar(true);
+  },200);
+},true);
+
 function loadCalendar() {
   if(!session||document.hidden||d.prefs.mode!=='calendar')return;
   const api=session, run=epoch;
@@ -312,12 +336,12 @@ function zoomCalendar(scale,anchor) {
   if(!Object.hasOwn(scales,scale))return;
   if(validDay(anchor))calendarAnchor=anchor;
   d.prefs.calendarScale=scale;
-  persist(); paintCalendar();
+  persist(); paintCalendar(true);
 }
 board.addEventListener('touchstart',e=>{
   if(d.prefs.mode!=='calendar'||e.touches.length!==2)return;
   const [a,b]=e.touches;
-  calendarPinch={distance:Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY),used:false,anchor:e.target.closest('[data-act=calendar-day]')?.dataset.id || e.target.closest('[data-period]')?.dataset.period};
+  calendarPinch={distance:Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY),used:false,anchor:e.target.closest('[data-act=calendar-day]')?.dataset.id || calendarAnchor};
   if(e.cancelable)e.preventDefault();
 },{passive:false});
 board.addEventListener('touchmove',e=>{
@@ -432,8 +456,9 @@ async function connect(form,values) {
   let candidate;
   try { candidate = new Session(values.origin.trim(),values.token); }
   catch { throw Error('Usa la URL HTTPS de stock-monitor-api en workers.dev, sin rutas ni parámetros.'); }
-  form.elements.token.value='';
+  if(modal.dataset.kind!=='invite')form.elements.token.value='';
   const next = await candidate.diagnostics().catch(e => { candidate.close(); throw e; });
+  await candidate.identify();
   if (!modal.open || !form.isConnected) { candidate.close(); return; }
   let remembered = false;
   if (values.remember === 'yes') {
@@ -454,7 +479,7 @@ async function connect(form,values) {
   modal.close(); render();
   if (values.remember === 'yes' && !remembered) toast('El navegador no pudo recordar la sesión. Puedes seguir usando el monitor.');
   else if (Object.values(diag).every(x => x.ok)) toast(remembered ? 'Sesión recordada durante 30 días.' : 'Twelve Data y Finnhub verificados.');
-  if (!Object.values(diag).every(x => x.ok)) dialogs.settings(d,origin,true,diag);
+  if (!Object.values(diag).every(x => x.ok)) dialogs.settings(d,origin,true,diag,session?.role);
 }
 function include(row,entity) {
   unavailable.delete(row.id);
@@ -499,11 +524,12 @@ async function click(act,id) {
   const c = current(d);
   switch (act) {
     case 'calendar-scale': return zoomCalendar(id);
-    case 'calendar-day': return zoomCalendar('days',id);
-    case 'calendar-drill': return zoomCalendar(calendarScale()==='months'?'weeks':'days',id);
-    case 'calendar-prev': calendarAnchor=shiftCalendar(calendarAnchor,calendarScale(),-1);return paintCalendar();
-    case 'calendar-next': calendarAnchor=shiftCalendar(calendarAnchor,calendarScale(),1);return paintCalendar();
-    case 'calendar-today': calendarAnchor=today();return paintCalendar();
+    case 'calendar-day': calendarExpanded=true;return zoomCalendar('days',id);
+    case 'calendar-expand': calendarAnchor=focusPeriod(calendarAnchor,calendarScale(),id);calendarExpanded=true;return paintCalendar(true);
+    case 'calendar-collapse': calendarAnchor=focusPeriod(calendarAnchor,calendarScale(),id);calendarExpanded=false;return paintCalendar(true);
+    case 'calendar-prev': calendarAnchor=(calendarExpanded?shiftPeriod:shiftCalendar)(calendarAnchor,calendarScale(),-1);return paintCalendar(true);
+    case 'calendar-next': calendarAnchor=(calendarExpanded?shiftPeriod:shiftCalendar)(calendarAnchor,calendarScale(),1);return paintCalendar(true);
+    case 'calendar-today': calendarAnchor=today();return paintCalendar(true);
     case 'fullscreen': {
       modal.close();
       try {
@@ -536,7 +562,17 @@ async function click(act,id) {
       return;
     }
     case 'menu': return dialogs.collectionMenu(d);
-    case 'settings': return dialogs.settings(d,origin,!!session,diag);
+    case 'guests': return dialogs.guests(await session.access('invites'));
+    case 'guest-revoke':
+      if(confirm('¿Revocar este código y todas sus sesiones?')) dialogs.guests(await session.access('invites',{action:'revoke',id}));
+      return;
+    case 'guests-disable': return dialogs.guests(await session.access('invites',{action:'disable'}));
+    case 'guest-copy': {
+      const field=$('#guest-link'); if(!field)return;
+      try{await navigator.clipboard.writeText(field.value);toast('Enlace copiado.');}catch{field.select();toast('Selecciona y copia el enlace.');}
+      return;
+    }
+    case 'settings': return dialogs.settings(d,origin,!!session,diag,session?.role);
     case 'close': return modal.close();
     case 'diagnose': {
       const currentSession = session;
@@ -716,6 +752,13 @@ modal.addEventListener('submit',async e => {
         if(!stored)report('Estilo aplicado, pero no se pudo guardar localmente. Exporta el panel.');
         return;
       }
+      case 'guest-create': {
+        const result=await session.access('invites',{action:'create',name:v.name.trim()});
+        const link=new URL('./',location.href);
+        link.hash=new URLSearchParams({invite:result.code,worker:session.origin}).toString();
+        return dialogs.guests(result,link.href);
+      }
+      case 'guests-enable': return dialogs.guests(await session.access('invites',{action:'enable',confirm:v.confirm==='on'}));
       case 'login': return await connect(form,v);
       case 'search': {
         if (!session || !v.q.trim()) return;
@@ -822,6 +865,7 @@ async function restoreSession() {
     if (!origin || localStorage.getItem(rememberKey) !== origin) return;
     candidate = new Session(origin);
     await candidate.restore();
+    await candidate.identify();
     if (session || modal.open) { candidate.close(); return; }
     session = candidate; diag = null; session.useTabCache(tabCacheEnabled()); render();
   } catch (e) {
@@ -829,7 +873,18 @@ async function restoreSession() {
     if (e.code === 'AUTH') try { localStorage.removeItem(rememberKey); } catch { /* Storage unavailable. */ }
   }
 }
-restoreSession();
+const inviteParams=new URLSearchParams(location.hash.slice(1));
+if(inviteParams.has('invite')){
+  // Remove the credential from the address bar and history immediately.
+  history.replaceState(null,'',location.pathname+location.search);
+  const code=inviteParams.get('invite');
+  try{
+    const worker=workerOrigin(inviteParams.get('worker'));
+    if(!/^guest_[a-f0-9]{64}$/.test(code))throw Error();
+    dialogs.inviteLogin(worker);
+    $('#login').elements.token.value=code;
+  }catch{toast('Enlace de invitación no válido.');}
+}else restoreSession();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => toast('Instalación sin conexión no disponible.'));
 
 

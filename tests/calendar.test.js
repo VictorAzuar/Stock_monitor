@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {validDay,calendarPeriods,shiftCalendar,calendarTargets,calendarEvents,fetchCalendar,calendarView} from '../docs/js/calendar.js';
+import {validDay,calendarPeriods,shiftCalendar,isoWeek,expandedPeriods,focusPeriod,shiftPeriod,calendarTargets,calendarEvents,fetchCalendar,calendarView} from '../docs/js/calendar.js';
 import {newDashboard,validate} from '../docs/js/dashboards.js';
 import {secondaryMode,setMode,toggleMode} from '../docs/js/config.js';
 import {feed,compactFeed,controls} from '../docs/js/view.js';
@@ -80,4 +80,23 @@ test('quick toggle defaults to calendar and persists the last secondary includin
   setMode(restored.prefs,'cards');toggleMode(restored.prefs);assert.equal(restored.prefs.mode,'smooth');
   delete p.lastSecondary;assert.equal(validate(d).prefs.lastSecondary,'calendar');
   p.mode='delta';assert.equal(validate(d).prefs.lastSecondary,'delta');
+});
+
+test('ISO week numbers, horizontal period pages and focus do not drift across resolutions',()=>{
+  assert.deepEqual(isoWeek('2027-01-01'),{year:2026,week:53});
+  assert.deepEqual(isoWeek('2027-01-04'),{year:2027,week:1});
+  assert.deepEqual(isoWeek('2026-12-18'),{year:2026,week:51});
+  const anchor='2026-12-18';
+  assert.equal(expandedPeriods(anchor,'months')[3].start,'2026-12-01');
+  assert.equal(expandedPeriods(anchor,'weeks')[3].start,'2026-12-14');
+  assert.equal(expandedPeriods(anchor,'days')[3].start,anchor);
+  assert.equal(focusPeriod(anchor,'months','2026-12-01'),anchor);
+  assert.equal(focusPeriod(anchor,'weeks','2026-12-14'),anchor);
+  assert.equal(shiftPeriod('2028-01-31','months',1),'2028-02-29');
+  const d=newDashboard();
+  const html=calendarView(d,[],new Map(),anchor,'months',false,true);
+  assert.match(html,/calendar-carousel/);
+  assert.equal((html.match(/class="calendar-day-cell/g)||[]).length,expandedPeriods(anchor,'months').reduce((n,p)=>n+p.days.length,0));
+  const week=calendarView(d,[],new Map(),anchor,'weeks',false);
+  assert.match(week,/Semana 51/);assert.doesNotMatch(week,/calendar-day-cell/);
 });
