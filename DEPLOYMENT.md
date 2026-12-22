@@ -1,6 +1,6 @@
-# Activación desde Chrome en Android
+# Guía de despliegue y conexión del administrador
 
-Solo necesitas las interfaces web de GitHub, Cloudflare y los dos proveedores. Puedes activar **Sitio para ordenadores** en Chrome si una pantalla oculta las opciones avanzadas.
+Si la instancia ya está desplegada, sigue el [acceso desde un dispositivo nuevo](README.md#acceso-desde-un-dispositivo-nuevo): no repitas el despliegue. Para instalar una instancia nueva solo necesitas las interfaces web de GitHub, Cloudflare y los dos proveedores. Puedes activar **Sitio para ordenadores** en Chrome si una pantalla oculta las opciones avanzadas.
 
 ## 1. Publicar la interfaz
 
@@ -47,13 +47,13 @@ Si ya has creado un Worker llamado `stock-monitor-api`, abre **Settings → Buil
 
 4. Pulsa **Deploy** o **Save and deploy** y espera la nueva versión activa. Si se publican individualmente, completa los tres y comprueba la última versión.
 
-Los tres secretos son de ejecución. Deja vacío **Build variables and secrets**. Evita pegarlos en GitHub, incidencias, capturas, URLs, conversaciones o registros. Si sospechas de una exposición, revoca el valor en el servicio de origen y actualiza el secreto en Cloudflare. Para revocar el acceso al monitor cambia el token personal y vuelve a desplegar.
+Los tres secretos son de ejecución. Deja vacío **Build variables and secrets**. Evita pegarlos en GitHub, incidencias, capturas, URLs, conversaciones o registros. Si sospechas de una exposición, revoca el valor en el servicio de origen y actualiza el secreto en Cloudflare. El valor de un Secret existente no se puede volver a consultar en el dashboard. Si pierdes el token personal, genera uno nuevo, actualiza el secreto y vuelve a autenticarte. Rotarlo invalida las cookies de propietario e invitados, pero no revoca los códigos de invitación; revócalos desde Configuración → Administración → Invitar compañeros.
 
 ## 4. Iniciar y comprobar la sesión
 
-1. En el teléfono abre la dirección publicada que proporciona GitHub. Pulsa **Conectar**.
+1. En el ordenador o teléfono abre la dirección publicada que proporciona GitHub. Pulsa **Configuración → Acceso de administrador**. Si estás como invitado, cierra sesión y abre [el enlace de administrador](https://victorazuar.github.io/Stock_monitor/#admin).
 2. Pega la dirección de producción copiada de tu propio Worker y **solo** el valor personal de `APP_ACCESS_TOKEN`. Comprueba el dominio de tu cuenta antes de confirmar. Pulsa **Conectar y verificar**.
-3. La aplicación llama a `GET /v1/diagnostics` con la cabecera de sesión. Cada proveedor se verifica mediante una cotización independiente de AAPL. **Configuración → Verificar** repite el diagnóstico respetando la caché. Comprueba las dos filas. Un resultado positivo verifica el acceso a esa consulta concreta.
+3. La aplicación llama a `GET /v1/diagnostics` con la cabecera de sesión. Cada proveedor se verifica mediante una cotización independiente de AAPL. **Configuración → Administración → Verificar proveedores** repite el diagnóstico respetando la caché. Comprueba las dos filas. Un resultado positivo verifica el acceso a esa consulta concreta.
 4. Abre NVIDIA en Nasdaq. Revisa proveedor, divisa, hora, estado y ventana. Cambia a **5 d**, amplía la tarjeta y gira el móvil. Mantén pulsada la gráfica para el cursor, arrastra para desplazarte y pellizca para ampliar. Prueba **Rentabilidad** con dos instrumentos. Las noticias y los próximos resultados dependen del proveedor y del momento.
 5. En Chrome pulsa **⋮ → Instalar y crear acceso directo → Instalar**. Algunas versiones muestran **Instalar aplicación** o **Añadir a pantalla de inicio**. Abre la aplicación instalada y vuelve a introducir el token si comienza una sesión nueva.
 
