@@ -128,8 +128,16 @@ export function draw(node, rows, { interactive=false, scrub=false, full=false, c
       showReadout(t,value,chart.timeScale().timeToCoordinate(t) ?? x);
       onCursor?.(cursorDate(t,daily) + ' · ' + label + ' ' + cursorValue(value,percent,currency));
     };
-    layer.addEventListener('pointerdown', e => { layer.setPointerCapture(e.pointerId); select(e); });
+    layer.addEventListener('pointerdown', e => { if(e.pointerType!=='mouse')layer.setPointerCapture(e.pointerId); select(e); });
     layer.addEventListener('pointermove',select);
+    layer.addEventListener('pointerleave',e=>{
+      if(e.pointerType!=='mouse')return; // Preserve touch selection on finger release.
+      const rect=node.getBoundingClientRect();
+      if(e.clientY<=rect.top&&e.clientX>=rect.left&&e.clientX<=rect.right)return;
+      readout.hidden=true;
+      chart.clearCrosshairPosition();
+      onCursor?.('');
+    });
   }
   return chart;
 }

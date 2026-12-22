@@ -550,10 +550,10 @@ label.color-field { display:flex; flex-direction:column; gap:5px }
   main { flex:1; padding:5px var(--gutter) 10px }
   main footer { margin-top:10px }
   .time-controls { margin-bottom:8px }
-  /* 7 columns at 2560 CSS px, approximately 3 at 1280 CSS px. */
-  .grid { --grid-gap:10px; --card-min:285px; grid-template-columns:repeat(auto-fill,minmax(min(100%,330px),1fr)); gap:var(--grid-gap); align-items:stretch }
-  .grid.compact { --grid-gap:8px; --card-min:265px; grid-template-columns:repeat(auto-fill,minmax(min(100%,228px),1fr)); gap:var(--grid-gap); align-items:stretch }
-  .grid:not(:has(.empty:not(.empty-collection))) { grid-auto-rows:max(var(--card-min),calc((var(--board-available,100dvh) - 2 * var(--grid-gap))/3)) }
+  /* Explicit columns and visible rows are chosen by the adaptive matrix. */
+  .grid { --grid-gap:10px; --card-min:285px; grid-template-columns:repeat(var(--board-columns,1),minmax(0,1fr)); gap:var(--grid-gap); align-items:stretch }
+  .grid.compact { --grid-gap:8px; --card-min:265px; grid-template-columns:repeat(var(--board-columns,1),minmax(0,1fr)); gap:var(--grid-gap); align-items:stretch }
+  .grid:not(:has(.empty)) { grid-auto-rows:max(var(--card-min),calc((var(--board-available,100dvh) - (var(--board-rows,1) - 1) * var(--grid-gap))/var(--board-rows,1))) }
   .grid .card {
     min-height:0;
     display:flex; flex-direction:column; padding:10px 11px; border-radius:12px;
@@ -592,17 +592,13 @@ label.color-field { display:flex; flex-direction:column; gap:5px }
 }
 
 /* An empty grid cell is a real add action, not an instrument or a data request. */
-.add-slot { display:none }
-@media (min-width:1000px) and (hover:hover) and (pointer:fine) {
-  .grid .empty-collection { display:none }
-  .grid .add-slot { display:flex; width:100%; min-height:0; flex-direction:column; justify-content:center;
+.grid .add-slot { display:flex; width:100%; min-height:0; flex-direction:column; justify-content:center;
     border:1px dashed var(--edge); border-radius:12px; background:transparent; color:var(--muted);
     gap:10px; transition:background .15s,border-color .15s,color .15s }
   .add-slot .add-symbol { display:grid; place-items:center; width:46px; height:46px;
     border:1px solid var(--edge); border-radius:50%; font-size:30px; line-height:1 }
   .grid .add-slot:hover,.grid .add-slot:focus-visible { background:var(--panel2); border-color:var(--accent); color:var(--accent) }
   .grid .add-slot:hover .add-symbol,.grid .add-slot:focus-visible .add-symbol { border-color:var(--accent) }
-}
 .collection-picker { display:grid; gap:8px }
 .collection-picker .results { margin:0; max-height:34dvh }
 .collection-selection { display:flex; flex-wrap:wrap; gap:6px; max-height:22dvh; overflow:auto; align-items:flex-start }
@@ -642,4 +638,34 @@ dialog { overflow:auto }
 .compact .price>div.quote-change small { font-size:9px }
 @media (min-width:1000px) and (hover:hover) and (pointer:fine) {
   .grid .card .price>div.quote-change small { display:block; font-size:9px }
+}
+
+/* Preserve a fuller technical view on desktop, with the same actions on touch. */
+.series-meta .axis-reference::before { content:' · ' }
+.data-info-body .section:first-child { margin-top:0; padding-top:0; border-top:0 }
+.data-info-body .section { gap:3px }
+.data-info-body .hint { margin-top:12px }
+@media (max-width:999px), (hover:none), (pointer:coarse) {
+  .grid,.grid.compact { align-items:stretch }
+  .grid .card { display:flex; flex-direction:column; padding:10px 12px }
+  .grid.compact .card { padding:8px }
+  .grid .card .body { flex:1; min-width:0 }
+  .grid .card .quote-source,.grid .card .series-meta:not(:has(.axis-reference)),.grid .card .provider-detail { display:none }
+  .grid .card .series-meta .axis-reference::before { content:none }
+  .grid .card .series-meta { font-size:9px; text-align:right }
+  .grid .card .price { margin:7px 0 2px }
+  .grid .card .trend { margin-top:6px }
+  .grid .card .plot { height:clamp(125px,39vw,175px); margin:4px 0 }
+  .grid.compact .card .plot { height:clamp(100px,28vw,145px) }
+  .grid .card .bottom { border-top:1px solid var(--edge); padding-top:5px; margin-top:5px }
+  .desktop-feed .feed-trigger { min-height:34px }
+  .grid.compact .feed-trigger { gap:3px; padding:3px 4px; font-size:10px; min-width:0 }
+  .grid.compact .feed-trigger b { font-size:10px }
+  .grid .add-slot { min-height:140px; font-size:12px; gap:7px }
+  .grid .add-slot .add-symbol { width:35px; height:35px; font-size:24px }
+}
+@container (max-width:220px) {
+  .feed-trigger { min-width:0; padding-inline:4px; gap:3px }
+  .feed-trigger svg { display:none }
+  .feed-trigger span { min-width:0; overflow:hidden; text-overflow:ellipsis }
 }

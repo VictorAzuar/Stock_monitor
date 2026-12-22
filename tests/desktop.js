@@ -68,6 +68,19 @@ try {
   assert.equal(await page.locator('#rail').isVisible(),false);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),2560);
   const first=page.locator('.card').first();
+  const plot=first.locator('.plot');
+  const chartBox=await plot.boundingBox();
+  const readout=plot.locator('.plot-readout');
+  const hover=async()=>{await page.mouse.move(chartBox.x+chartBox.width*.25,chartBox.y+chartBox.height*.5);await readout.waitFor({state:'visible'});};
+  await hover();
+  await page.mouse.move(chartBox.x+chartBox.width*.25,chartBox.y-5);
+  assert.equal(await readout.isVisible(),true,'top exit pins readout');
+  await hover();
+  await page.mouse.move(chartBox.x+chartBox.width+5,chartBox.y+chartBox.height*.5);
+  await readout.waitFor({state:'hidden'});
+  await hover();
+  await page.mouse.move(chartBox.x+chartBox.width*.25,chartBox.y+chartBox.height+5);
+  await readout.waitFor({state:'hidden'});
   const openNews=first.locator('[data-act=open-news]');
   await openNews.click();
   const pop=page.locator('#feed-popover');
@@ -144,8 +157,10 @@ try {
   // No new collection or pricing requests are needed by toggling UI preferences.
   assert.equal(calls.length,before);
   await page.setViewportSize({width:1280,height:900});
+  await page.waitForFunction(()=>getComputedStyle(document.querySelector('#board')).gridTemplateColumns.split(' ').length===3);
   assert.equal((await grid()).columns,3);
   await page.setViewportSize({width:2560,height:1440});
+  await page.waitForFunction(()=>getComputedStyle(document.querySelector('#board')).gridTemplateColumns.split(' ').length===7);
   assert.equal((await grid()).columns,7);
   await page.setViewportSize({width:2560,height:1030});
   await page.waitForFunction(()=>document.querySelector('.card').getBoundingClientRect().height<330);
@@ -200,12 +215,28 @@ try {
   assert.ok(await keep.evaluate(el=>el.isConnected));
   assert.equal(calls.length,copyCalls,'copy and removal do not refresh market data');
   await page.setViewportSize({width:2560,height:1440});
+  await page.waitForFunction(()=>getComputedStyle(document.querySelector('#board')).gridTemplateColumns.split(' ').length===4&&document.querySelectorAll('.add-slot').length===0);
+  for(const id of ['XNAS:AAPL','XNAS:NVDA','XNAS:MSFT','XNAS:META'])
+    await page.locator('.card[data-id="'+id+'"] [data-act=remove]').click();
+  await page.waitForFunction(()=>document.querySelectorAll('.card').length===4&&getComputedStyle(document.querySelector('#board')).gridTemplateColumns.split(' ').length===2&&document.querySelectorAll('.add-slot').length===0);
+  const four=await grid();
+  assert.equal(new Set(four.rects.map(r=>r[1])).size,2);
+  assert.ok(four.rects[0][3]>600,'four cards share the entire height');
+  assert.ok(four.rects.at(-1)[1]+four.rects.at(-1)[3]>=1390);
+  await page.click('#top [data-act=add]');
+  await page.fill('#search [name=q]','AAPL');
+  await page.locator('#results [data-id="XNAS:AAPL"]').click();
+  await page.waitForFunction(()=>document.querySelectorAll('.card').length===5&&getComputedStyle(document.querySelector('#board')).gridTemplateColumns.split(' ').length===3&&document.querySelectorAll('.add-slot').length===1);
+  await page.setViewportSize({width:1280,height:1350});
+  await page.waitForFunction(()=>getComputedStyle(document.querySelector('#board')).gridTemplateColumns.split(' ').length===2);
+  assert.equal(new Set((await grid()).rects.map(r=>r[1])).size,3);
+  await page.setViewportSize({width:2560,height:1440});
   await page.click('#top [data-act=rail]');
   await page.reload();
   await page.waitForSelector('#rail');
   assert.equal(await page.locator('#top [data-act=rail]').getAttribute('aria-expanded'),'true');
   assert.deepEqual(errors,[]);
-  console.log('✓ Desktop: adaptive row heights, floating feeds, rail, multi-select, empty slots, focused period isolation, axis details, copying and removal.');
+  console.log('✓ Desktop: adaptive count and row heights, directional cursor pinning, floating feeds, rail, multi-select, empty slots, focused period isolation, axis details, copying and removal.');
 } finally {
   await browser.close();srv.close();
 }

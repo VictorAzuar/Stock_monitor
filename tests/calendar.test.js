@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {validDay,calendarPeriods,shiftCalendar,isoWeek,expandedPeriods,focusPeriod,shiftPeriod,calendarTargets,calendarEvents,fetchCalendar,calendarView} from '../docs/js/calendar.js';
 import {newDashboard,validate} from '../docs/js/dashboards.js';
 import {secondaryMode,setMode,toggleMode} from '../docs/js/config.js';
-import {feed,compactFeed,desktopFeed,desktopFeedContent,sidebar,viewOptions,controls,windowSelector,priceView,quoteView,cardHead} from '../docs/js/view.js';
+import {feed,compactFeed,desktopFeed,desktopFeedContent,sidebar,viewOptions,controls,windowSelector,priceView,quoteView,cardHead,dataStatusView} from '../docs/js/view.js';
 import {saveCustomStyle,matchingStyle,classicStyle,builtInStyles} from '../docs/js/appearance.js';
 import {save,load} from '../docs/js/storage.js';
 test('calendar zoom uses calendar dates, Monday weeks, leap days and year boundaries',()=>{
@@ -159,4 +159,21 @@ test('quote shows absolute and percentage change against prior close, independen
   assert.equal(detailed.trend,12.5);
   assert.match(detailed.html,/Fecha de sesión/);
   assert.match(viewOptions(d),/data-pref="axisDetails" checked/);
+});
+
+test('mobile counters open separate dialogs and technical status uses available records only',()=>{
+  const d=newDashboard(),a=d.instruments[0];
+  const now=Math.floor(Date.now()/1000);
+  const r={quote:{price:10,previousClose:9,provider:'fh',currency:'USD',time:now-3600,retrievedAt:now,open:null},series:{provider:'td',interval:'5min',retrievedAt:now,points:[{time:now-300,close:10}],dropped:2},seriesStale:true};
+  const counters=desktopFeed(d,a,r,true,false);
+  assert.match(counters,/data-act="open-events".*aria-haspopup="dialog"/);
+  assert.match(counters,/data-act="open-news".*aria-controls="modal"/);
+  const info=dataStatusView(a,r,true);
+  assert.match(info,/Finnhub/);
+  assert.match(info,/Twelve Data/);
+  assert.match(info,/Desconocido/);
+  assert.match(info,/Recuperado del proveedor/);
+  assert.match(info,/Muestras descartadas<\/strong><span>2/);
+  assert.match(info,/Datos anteriores/);
+  assert.match(dataStatusView(a,null,false),/Sin conectar/);
 });

@@ -1,5 +1,12 @@
 # Cambios
 
+## Matriz adaptable y paridad móvil · 22 de diciembre de 2026
+
+- El tamaño de la matriz de escritorio depende de los activos reales y de la proporción de la ventana, sin reservar filas vacías. Hasta siete columnas y tres filas visibles; desplazamiento vertical después del límite de espacio.
+- Añadir activo desde los huecos de la última fila también en móvil. Eventos y noticias como botones independientes, con diálogo táctil y panel flotante de escritorio.
+- Tarjetas móviles más compactas, con fechas, proveedor, calidad e incidencias accesibles en Estado de los datos sin nuevas peticiones.
+- En gráficas con cursor, el puntero de ratón conserva la etiqueta al salir por arriba y la borra al salir por los otros bordes. Se mantiene la selección táctil.
+
 ## Gestión rápida de tarjetas · 22 de diciembre de 2026
 
 - Quitar activos desde la cabecera de la tarjeta y guardar la colección activa como una copia independiente, manteniendo el resto de datos en memoria.

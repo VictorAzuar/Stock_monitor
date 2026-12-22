@@ -155,14 +155,14 @@ export function compactFeed(d,a,record,connected) {
   </button>`;
 }
 
-// Desktop counters are independent buttons; the detail is rendered in a fixed overlay.
-export function desktopFeed(d,a,record,connected) {
+// Shared card counters: desktop uses an overlay, touch uses a scrollable dialog.
+export function desktopFeed(d,a,record,connected,popover=true) {
   const { news, events } = itemsFor(d,a,record?.feed?.entries);
   const calendar=calendarState(record,events.length,connected);
   const partial=record?.feed?.issues?.length;
   const newsCount=record?.loadingFeed ? (news.length?news.length+'+':'…')
     : partial ? (news.length?news.length+'+':'—') : news.length || (connected && record?.feed ? 0 : '—');
-  const button=(kind,key,label,count,title)=>`<button type="button" class="feed-trigger" data-act="open-${kind}" data-id="${esc(a.id)}" aria-controls="feed-popover" aria-expanded="false" title="${esc(title)}" aria-label="${esc(label+' de '+a.ticker+': '+count)}">${icon(key)}<span>${label}</span><b>${esc(count)}</b></button>`;
+  const button=(kind,key,label,count,title)=>`<button type="button" class="feed-trigger" data-act="open-${kind}" data-id="${esc(a.id)}" ${popover?'aria-controls="feed-popover" aria-expanded="false"':'aria-haspopup="dialog" aria-controls="modal"'} title="${esc(title)}" aria-label="${esc(label+' de '+a.ticker+': '+count)}">${icon(key)}<span>${label}</span><b>${esc(count)}</b></button>`;
   return `<div class="desktop-feed">${button('events','calendar','Eventos',calendar.count,calendar.label)}
     ${button('news','news','Noticias',newsCount,record?.feed?.issues?.length?'Cobertura parcial':'Ver noticias')}</div>`;
 }
@@ -189,7 +189,7 @@ export function quoteView(q) {
   return `<div class="row price"><b>${num(q.price)} <small>${esc(q.currency)}</small></b>
     <div class="quote-change ${sign(diff)}" title="Variación absoluta en ${esc(q.currency)} y variación porcentual respecto al cierre anterior">
       ${num(diff,true)}${Number.isFinite(diff)?' '+esc(q.currency):''} · ${pct(change(q.previousClose,q.price))}<small>vs. cierre anterior</small></div></div>
-    <div class="quote-meta">${state} · ${quality(q)}<br>${providers[q.provider]} · ${timeLabel(q.time)}</div>
+    <div class="quote-meta quote-source">${state} · ${quality(q)}<br>${providers[q.provider]} · ${timeLabel(q.time)}</div>
     `;
 }
 export function priceView(d,a,r,connected,full,window=d.prefs.window) {
@@ -206,10 +206,25 @@ export function priceView(d,a,r,connected,full,window=d.prefs.window) {
       <strong class="${sign(trend)}" title="Variación porcentual entre la primera y la última muestra de la ventana mostrada">${pct(trend)}</strong></div>
       <div class="plot"></div>
       ${full ? '' : '<div class="cursor card-cursor"></div>'}
-      <div class="quote-meta">Twelve Data · ${timeLabel(final.time, series.interval === '1day')}${quality(final) === 'Obsoleto' ? ' · obsoleto' : ''}${d.prefs.axisDetails ? (series.interval === '1day' ? ' · Fecha de sesión' : ' · Hora local') : ''}${series.dropped ? ' · muestras incompletas' : ''}</div>` :
+      <div class="quote-meta series-meta"><span class="provider-detail">Twelve Data · ${timeLabel(final.time, series.interval === '1day')}${quality(final) === 'Obsoleto' ? ' · obsoleto' : ''}${series.dropped ? ' · muestras incompletas' : ''}</span>${d.prefs.axisDetails ? `<span class="axis-reference">${series.interval === '1day' ? 'Fecha de sesión' : 'Hora local'}</span>` : ''}</div>` :
       `<small class="placeholder">${['RATE_LIMIT','DAILY_LIMIT'].includes(r?.seriesError?.code) ? 'Esperando créditos' : r?.seriesError ? 'Histórico no disponible' : series ? 'Sin muestras en la ventana' : 'Consultando mercado…'}</small>`)
     + compactIssues(warnings,!!(points.length||r?.quote),stale);
   return { html, points, trend, interval:series?.interval, currency:series?.currency || a.currency, full };
+}
+
+// Read existing records only: no market requests, no misleading freshness claims.
+export function dataStatusView(a,r,connected) {
+  const q=r?.quote,s=r?.series,latest=s?.points?.at(-1);
+  const stamp=t=>Number.isFinite(t)?new Date(t*1000).toLocaleString('es-ES',{dateStyle:'short',timeStyle:'short'}):'—';
+  const date=t=>Number.isFinite(t)?new Date(t*1000).toLocaleDateString('es-ES',{timeZone:'UTC'}):'—';
+  const row=(name,value)=>`<div class="checkrow"><strong>${esc(name)}</strong><span>${esc(value)}</span></div>`;
+  const errors=[r?.quoteError,r?.quoteError?.fallbackError,q?.warning,r?.seriesError,...(r?.feed?.issues||[])].filter(Boolean);
+  return `<div class="section"><h3>Cotización</h3>
+    ${q?row('Proveedor',providers[q.provider]||q.provider||'—')+row('Estado del mercado',q.open===true?'Abierto':q.open===false?'Cerrado':'Desconocido')+row('Calidad',quality(q))+row('Hora de cotización',stamp(q.time))+row('Recuperado del proveedor',stamp(q.retrievedAt))+(r?.quoteStale?row('Caché','Datos anteriores'):''):row('Estado',connected?'No disponible todavía':'Sin conectar')}</div>
+    <div class="section"><h3>Histórico</h3>
+    ${s?row('Proveedor',providers[s.provider]||'Twelve Data')+row('Última muestra',s.interval==='1day'?date(latest?.time):stamp(latest?.time))+row('Recuperado del proveedor',stamp(s.retrievedAt))+row('Intervalo',s.interval)+row('Muestras disponibles',s.points?.length??0)+(s.dropped?row('Muestras descartadas',s.dropped):'')+(r?.seriesStale?row('Caché','Datos anteriores'):''):row('Estado',connected?'No disponible todavía':'Sin conectar')}</div>
+    ${errors.length?`<div class="section"><h3>Incidencias</h3>${[...new Set(errors.map(describe))].map(e=>`<p class="hint">${esc(e)}</p>`).join('')}</div>`:''}
+    <p class="hint">Información disponible en esta sesión; consultar estos detalles no solicita nuevos datos al proveedor.</p>`;
 }
 
 export function comparison(d,assets,records,hidden,connected) {

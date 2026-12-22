@@ -1,6 +1,6 @@
 import { calendarView, calendarTargets, fetchCalendar, shiftCalendar, shiftPeriod, focusPeriod, validDay, today, scales } from './calendar.js';
 import { applyAppearance, allStyles, selectedStyle, classicStyle, validStyle, normalizeStyle, saveCustomStyle } from './appearance.js';
-import { availableAsset, noProviderCoverage, setMode, toggleMode, windows } from './config.js';
+import { availableAsset, noProviderCoverage, setMode, toggleMode, windows, desktopGrid } from './config.js';
 import { current, instrument, addInstrument, createCollection, newDashboard, removeInstrument, move, validate } from './dashboards.js';
 import { load, save, snapshot, download, csv, workerOrigin, endpointKey, rememberKey, roleKey } from './storage.js';
 import { align, clip, isoDate, quality, seconds, rankAssets } from './analytics.js';
@@ -8,7 +8,7 @@ import { Session, describe } from './market-data.js';
 import { tabCacheEnabled, setTabCachePreference, TabMarketCache } from './market-cache.js';
 import { collect, itemsFor } from './news.js';
 import { draw, dispose } from './charts.js';
-import { action, btn, esc, header, sidebar, controls, windowSelector, notice, cardHead, priceView, feed, compactFeed, desktopFeed, desktopFeedContent, comparison } from './view.js';
+import { action, btn, esc, header, sidebar, controls, windowSelector, notice, cardHead, priceView, feed, desktopFeed, desktopFeedContent, dataStatusView, comparison } from './view.js';
 import * as dialogs from './dialogs.js';
 
 const $ = s => document.querySelector(s);
@@ -143,27 +143,34 @@ function syncRail() {
     toggle.setAttribute('aria-label',toggle.title);
   }
 }
-// Only the space actually remaining after the header, controls, notices and footer
-// determines row height. CSS allocates a third to each row, and a minimum allows scroll.
-function fitDesktopBoard() {
+// Size the desktop matrix from the actual card count and available aspect ratio.
+// On touch layouts keep responsive columns and only fill the last partial row.
+function fitBoard() {
   layoutFrame=0;
-  if(!desktop.matches||!board.classList.contains('grid')) {
-    board.querySelectorAll('.add-slot').forEach(node=>node.remove());
-    board.style.removeProperty('--board-available');
-    return;
-  }
-  const footer=$('main footer'), main=$('main');
-  const top=board.getBoundingClientRect().top+window.scrollY;
-  const bottom=footer.getBoundingClientRect().height+parseFloat(getComputedStyle(footer).marginTop)+parseFloat(getComputedStyle(main).paddingBottom);
-  const height=Math.max(0,Math.floor(document.documentElement.clientHeight-top-bottom));
-  const size=height+'px';
-  if(board.style.getPropertyValue('--board-available')!==size)board.style.setProperty('--board-available',size);
-  if(board.querySelector('.empty:not(.empty-collection)'))return;
-  const columns=getComputedStyle(board).gridTemplateColumns.trim().split(/\s+/).length;
+  const set=(key,value)=>{if(board.style.getPropertyValue(key)!==value)board.style.setProperty(key,value);};
+  const reset=()=>['--board-available','--board-columns','--board-rows'].forEach(key=>board.style.removeProperty(key));
   const count=cards.size;
-  if(!columns)return;
-  // Fill the visible rows (and the final partial row for longer collections).
-  const desired=Math.max(columns*3,Math.ceil(count/columns)*columns)-count;
+  if(!board.classList.contains('grid')||!count||board.querySelector('.empty')) {
+    board.querySelectorAll('.add-slot').forEach(node=>node.remove());
+    reset();return;
+  }
+  let desired;
+  if(desktop.matches) {
+    const footer=$('main footer'), main=$('main');
+    const top=board.getBoundingClientRect().top+window.scrollY;
+    const bottom=footer.getBoundingClientRect().height+parseFloat(getComputedStyle(footer).marginTop)+parseFloat(getComputedStyle(main).paddingBottom);
+    const height=Math.max(0,Math.floor(document.documentElement.clientHeight-top-bottom));
+    const css=getComputedStyle(board),gap=parseFloat(css.columnGap)||10;
+    const matrix=desktopGrid(count,board.clientWidth,height,{gap,minWidth:board.classList.contains('compact')?228:330,minHeight:parseFloat(css.getPropertyValue('--card-min'))||285});
+    set('--board-available',height+'px');
+    set('--board-columns',String(matrix.columns));
+    set('--board-rows',String(matrix.visibleRows));
+    desired=matrix.holes;
+  } else {
+    reset();
+    const columns=getComputedStyle(board).gridTemplateColumns.trim().split(/\s+/).length;
+    desired=columns>1?(columns-count%columns)%columns:0;
+  }
   const slots=[...board.querySelectorAll('.add-slot')];
   slots.slice(desired).forEach(node=>node.remove());
   for(let i=slots.length;i<desired;i++) {
@@ -175,7 +182,7 @@ function fitDesktopBoard() {
   }
 }
 function queueLayout() {
-  if(!layoutFrame)layoutFrame=requestAnimationFrame(fitDesktopBoard);
+  if(!layoutFrame)layoutFrame=requestAnimationFrame(fitBoard);
 }
 const layoutObserver=new ResizeObserver(queueLayout);
 for(const el of [board,$('#top'),$('#controls'),$('#connection'),$('main footer')])layoutObserver.observe(el);
@@ -225,6 +232,13 @@ function refreshFeedPopover() {
 function openFeedPopover(a,kind,keyboard=false) {
   const card=cards.get(a.id);
   if(!card)return;
+  if(!desktop.matches) {
+    expanded=a.id;
+    show(a.ticker+' · '+(kind==='events'?'Próximos eventos':'Noticias'),
+      `<div class="feed-content">${desktopFeedContent(d,a,records.get(a.id),!!session,kind)}</div>`,'','feed-'+kind);
+    if(!records.has(a.id)||records.get(a.id).rankOnly)fetchCard(a);
+    return;
+  }
   if(activeFeed?.id===a.id && activeFeed.kind===kind)return closeFeedPopover();
   closeFeedPopover(false,false);
   activeFeed={id:a.id,kind,card};
@@ -453,16 +467,20 @@ function paint(a,part='all') {
   }
   if (part !== 'price') {
     const bottom=node.querySelector('.bottom');
-    const markup=desktop.matches ? desktopFeed(d,a,r,!!session) : d.prefs.layout === 'compact'
-      ? compactFeed(d,a,r,!!session) : feed(d,a,r,more.has(a.id),!!session);
+    const markup=desktopFeed(d,a,r,!!session,desktop.matches);
     // Keep an active keyboard anchor stable when background data updates its counter.
     const focused=bottom.contains(document.activeElement)?document.activeElement.dataset.act:null;
     bottom.innerHTML=markup;
     if(focused)bottom.querySelector('[data-act="'+focused+'"]')?.focus({preventScroll:true});
     if(activeFeed?.id===a.id)refreshFeedPopover();
-    if (expanded === a.id && modal.open && modal.dataset.kind === 'feed')
-      modal.querySelector('.feed-content').innerHTML = feed(d,a,r,true,!!session,true);
+    if (expanded === a.id && modal.open) {
+      const kind=modal.dataset.kind;
+      if(kind==='feed')modal.querySelector('.feed-content').innerHTML=feed(d,a,r,true,!!session,true);
+      if(kind==='feed-events'||kind==='feed-news')modal.querySelector('.feed-content').innerHTML=desktopFeedContent(d,a,r,!!session,kind.slice(5));
+    }
   }
+  if(expanded===a.id&&modal.open&&modal.dataset.kind==='data-info')
+    modal.querySelector('.data-info-body').innerHTML=dataStatusView(a,r,!!session);
 }
 function plotComparison() {
   if (['cards','calendar'].includes(d.prefs.mode)) return;
@@ -968,6 +986,9 @@ async function click(act,id,keyboard=false) {
       return dialogs.entityForm(d,selected);
     }
     case 'asset': return dialogs.assetForm(d,a,!!session);
+    case 'data-info':
+      expanded=a.id;
+      return dialogs.dataInfo(a,records.get(a.id),!!session);
     case 'metadata': {
       const target = $('#metadata');
       const meta = await session.metadata(id);
@@ -982,7 +1003,7 @@ async function click(act,id,keyboard=false) {
       renderSidebar();
       $('#controls').innerHTML = controls(d,assets.length);
       for (const asset of assets) paint(asset);
-      return;
+      queueLayout();return;
     case 'open-feed':
       expanded=a.id;
       show(a.ticker + ' · Eventos y noticias',`<div class="feed-content">${feed(d,a,records.get(a.id),true,!!session,true)}</div>`,'','feed');
@@ -1197,7 +1218,7 @@ document.addEventListener('change',async e => {
     board.classList.toggle('compact',d.prefs.layout === 'compact');
     persist(); renderSidebar(); modal.close();
     for (const asset of assets) paint(asset);
-    return;
+    queueLayout();return;
   }
   if (pref === 'axisDetails') {
     persist();renderSidebar();

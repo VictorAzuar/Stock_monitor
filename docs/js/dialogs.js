@@ -1,5 +1,5 @@
 import { allStyles, matchingStyle, selectedStyle } from './appearance.js';
-import { action, btn, esc, options, sidebar, viewOptions } from './view.js';
+import { action, btn, esc, options, sidebar, viewOptions, dataStatusView } from './view.js';
 import { current, instrument, sources } from './dashboards.js';
 import { availableAsset, providers, refreshOptions } from './config.js';
 import { describe } from './market-data.js';
@@ -161,6 +161,7 @@ export function relations(d,to) {
 export function assetForm(d,a,connected) {
   show(a.ticker + ' · ' + a.name,`<div class="row"><small>${esc(a.mic)} · ${esc(a.currency)} · ${esc(a.timezone)}</small>
     ${connected ? action('metadata','Verificar','search','',a.id) : ''}</div><p id="metadata" class="hint"></p>
+    ${action('data-info','Estado de los datos','info','',a.id)}
     <form id="asset" data-id="${esc(a.id)}"><h3>Noticias relacionadas</h3>
     <p class="hint">${d.overrides.some(o => o.asset === a.id) ? 'Selección individual' : 'Vínculos de la entidad'}. Las empresas privadas dependen de menciones literales y aportaciones manuales.</p>
     ${checklist(d,a.entity,sources(d,a))}
@@ -169,6 +170,9 @@ export function assetForm(d,a,connected) {
     <div class="section stack">${action('manual','Añadir noticia o evento','news','',a.id)}
     ${action('manage','Reordenar tarjetas','sliders') }
     ${action('remove','Quitar de la colección','','danger',a.id)}</div>`);
+}
+export function dataInfo(a,r,connected) {
+  show(a.ticker+' · Estado de los datos',`<div class="data-info-body">${dataStatusView(a,r,connected)}</div>`,'','data-info');
 }
 export function manual(d,entity) {
   show('Noticias y eventos',`<form id="manual">

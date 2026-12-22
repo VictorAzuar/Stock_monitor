@@ -5,7 +5,7 @@ import { newDashboard, validate, current, createCollection, removeInstrument, mo
 import { save,load,workerOrigin,csv } from '../docs/js/storage.js';
 import { dedupe } from '../docs/js/news.js';
 import { priceAxisLabel } from '../docs/js/charts.js';
-import { inMarket, availableAsset, noProviderCoverage } from '../docs/js/config.js';
+import { inMarket, availableAsset, noProviderCoverage, desktopGrid } from '../docs/js/config.js';
 
 const rows = [100,125,100,150].map((close,i) => ({ time:300*i, close }));
 const stamp = date => Date.parse(date)/1000;
@@ -168,4 +168,17 @@ test('detailed monetary axes append the actual data currency',()=>{
   assert.equal(priceAxisLabel(123.4,'USD'),'123,40 USD');
   assert.equal(priceAxisLabel(12,'EUR'),'12,00 EUR');
   assert.equal(priceAxisLabel(12,''),'12,00');
+});
+
+test('desktop grid uses real rows, chooses the expansion direction and caps visible density',()=>{
+  const shape=(n,w,h)=>desktopGrid(n,w,h);
+  assert.deepEqual(shape(4,2510,1300),{columns:2,rows:2,visibleRows:2,holes:0});
+  assert.deepEqual(shape(5,2510,1300),{columns:3,rows:2,visibleRows:2,holes:1});
+  assert.deepEqual(shape(5,1250,1220),{columns:2,rows:3,visibleRows:3,holes:1});
+  assert.deepEqual(shape(8,1250,1220),{columns:3,rows:3,visibleRows:3,holes:1});
+  assert.deepEqual(shape(8,2510,1300),{columns:4,rows:2,visibleRows:2,holes:0});
+  assert.deepEqual(shape(21,2510,1300),{columns:7,rows:3,visibleRows:3,holes:0});
+  assert.deepEqual(shape(22,2510,1300),{columns:7,rows:4,visibleRows:3,holes:6});
+  assert.equal(shape(21,1250,760).columns,3);
+  assert.ok(desktopGrid(40,4000,1600,{minWidth:228}).columns<=7);
 });

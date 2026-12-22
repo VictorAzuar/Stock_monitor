@@ -1,6 +1,7 @@
 import { brands } from '../assets/brands.js';
 
 const paths = {
+  info:'M12 11v6M12 7h.01M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0',
   grid:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
   theme:'M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5M17.5 17.5 19 19M5 19l1.5-1.5M17.5 6.5 19 5 M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0',
   moon:'M20 14A9 9 0 0 1 10 3a9 9 0 1 0 10 11Z',

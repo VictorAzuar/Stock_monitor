@@ -1,4 +1,28 @@
 export const VERSION = '0.1.0';
+
+// Choose a real matrix, not a preallocated 7×3 board. Prefer filled, reasonably
+// proportioned cards; preserve legibility and vertical scroll above capacity.
+export function desktopGrid(count,width,height,{gap=10,minWidth=330,minHeight=285}={}) {
+  count=Math.max(1,count);
+  const maxColumns=Math.max(1,Math.min(7,Math.floor((width+gap)/(minWidth+gap))));
+  const fitRows=Math.max(1,Math.min(3,Math.floor((height+gap)/(minHeight+gap))));
+  const rowLimit=count<=maxColumns*fitRows?fitRows:3;
+  let best;
+  for(let columns=1;columns<=Math.min(count,maxColumns);columns++) {
+    const rows=Math.ceil(count/columns);
+    if(rows>rowLimit)continue;
+    const cardWidth=(width-(columns-1)*gap)/columns;
+    const cardHeight=Math.max(minHeight,(height-(rows-1)*gap)/rows);
+    const holes=columns*rows-count;
+    const score=Math.abs(Math.log(Math.max(1,cardWidth)/cardHeight/1.05))+1.6*holes/count;
+    if(!best||score<best.score)best={columns,rows,holes,score};
+  }
+  if(!best) {
+    const rows=Math.ceil(count/maxColumns);
+    best={columns:maxColumns,rows,holes:maxColumns*rows-count};
+  }
+  return {columns:best.columns,rows:best.rows,visibleRows:Math.min(3,best.rows),holes:best.holes};
+}
 export const windows = { '24h': '24 h', session: 'Sesión', '5d': '5 d', '1m': '1 m', '3m': '3 m', '6m': '6 m', '1y': '1 a', '5y': '5 a' };
 export const modes = { cards: 'Tarjetas', normalized: 'Rentabilidad', delta: 'Delta', smooth: 'Delta suavizada', calendar:'Calendario' };
 // Cards are the primary view; recall the selected secondary independently.
