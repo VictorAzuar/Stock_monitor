@@ -128,6 +128,12 @@ try {
   await page.click('#top [data-act=view-options]');
   assert.equal(await page.locator('#modal [data-pref=sort]').inputValue(),'custom');
   await page.click('#modal [data-act=close]');
+  await page.check('#rail [data-pref=axisDetails]');
+  await page.click('#top [data-act=view-options]');
+  assert.equal(await page.locator('#modal [data-pref=axisDetails]').isChecked(),true);
+  await page.uncheck('#modal [data-pref=axisDetails]');
+  await page.click('#modal [data-act=close]');
+  assert.equal(await page.locator('#rail [data-pref=axisDetails]').isChecked(),false);
   await page.selectOption('#rail [data-pref=layout]','compact');
   assert.ok(await page.locator('#board.compact').count());
   await page.selectOption('#rail [data-pref=layout]','normal');
@@ -173,13 +179,33 @@ try {
   await page.fill('#search [name=q]','AVGO');
   await page.locator('#results [data-id="XNAS:AVGO"]').click();
   await page.waitForFunction(()=>document.querySelectorAll('#board .card').length===9&&document.querySelectorAll('.add-slot').length===0);
+  await page.waitForFunction(()=>[...document.querySelectorAll('.card')].every(card=>card.querySelector('.plot canvas')&&/^\d+$/.test(card.querySelector('[data-act=open-news] b')?.textContent)));
+  const currentDashboard=()=>page.evaluate(()=>{const d=JSON.parse(localStorage.getItem('tensorthal.stock.v1'));return {current:d.collections.find(c=>c.id===d.prefs.collection),all:d.collections};});
+  const old=await currentDashboard(),copyCalls=calls.length;
+  const keep=await page.locator('.card[data-id="XNAS:AMD"]').elementHandle();
+  await page.locator('#top [data-act=menu]').click();
+  await page.locator('#modal [data-act=duplicate]').click();
+  await page.fill('#copy [name=name]','Copia personalizada');
+  await page.click('#copy button[type=submit]');
+  await page.waitForSelector('#modal',{state:'hidden'});
+  const copied=await currentDashboard();
+  assert.equal(copied.current.name,'Copia personalizada');
+  assert.deepEqual(copied.current.assets,old.current.assets);
+  assert.notEqual(copied.current.id,old.current.id);
+  await page.locator('.card[data-id="XNAS:AVGO"] [data-act=remove]').click();
+  await page.waitForFunction(()=>document.querySelectorAll('#board .card').length===8&&document.querySelectorAll('.add-slot').length===1);
+  const removed=await currentDashboard();
+  assert.ok(!removed.current.assets.includes('XNAS:AVGO'));
+  assert.ok(removed.all.find(c=>c.id===old.current.id).assets.includes('XNAS:AVGO'));
+  assert.ok(await keep.evaluate(el=>el.isConnected));
+  assert.equal(calls.length,copyCalls,'copy and removal do not refresh market data');
   await page.setViewportSize({width:2560,height:1440});
   await page.click('#top [data-act=rail]');
   await page.reload();
   await page.waitForSelector('#rail');
   assert.equal(await page.locator('#top [data-act=rail]').getAttribute('aria-expanded'),'true');
   assert.deepEqual(errors,[]);
-  console.log('✓ Desktop: adaptive row heights, floating feeds, rail, multi-select, empty slots and focused period isolation.');
+  console.log('✓ Desktop: adaptive row heights, floating feeds, rail, multi-select, empty slots, focused period isolation, axis details, copying and removal.');
 } finally {
   await browser.close();srv.close();
 }

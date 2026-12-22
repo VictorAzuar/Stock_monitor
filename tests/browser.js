@@ -254,7 +254,7 @@ try {
   await act('admin-login','#modal');
   await login(testToken);
   await page.waitForSelector('.card .plot canvas');
-  const customOrder=await page.locator('#board .card').evaluateAll(nodes=>nodes.map(n=>n.dataset.id));
+  const customOrder=await page.evaluate(()=>JSON.parse(localStorage.getItem('tensorthal.stock.v1')).collections.find(c=>c.id===JSON.parse(localStorage.getItem('tensorthal.stock.v1')).prefs.collection).assets);
   await viewPref('sort','gains');
   await page.waitForFunction(()=>document.querySelector('#board .card')?.dataset.id==='XNAS:NVDA');
   await page.waitForFunction(()=>!document.querySelector('#rank-status')?.textContent);

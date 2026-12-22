@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { normalized, delta, smooth, align, clip, change, quality, convert, startOf, rankAssets } from '../docs/js/analytics.js';
-import { newDashboard, validate, current, createCollection, move, instrument, sources } from '../docs/js/dashboards.js';
+import { newDashboard, validate, current, createCollection, removeInstrument, move, instrument, sources } from '../docs/js/dashboards.js';
 import { save,load,workerOrigin,csv } from '../docs/js/storage.js';
 import { dedupe } from '../docs/js/news.js';
+import { priceAxisLabel } from '../docs/js/charts.js';
 import { inMarket, availableAsset, noProviderCoverage } from '../docs/js/config.js';
 
 const rows = [100,125,100,150].map((close,i) => ({ time:300*i, close }));
@@ -109,13 +110,36 @@ test('rank gains and losses by selected window, no-data last, ties stable and cu
   assert.equal(rankAssets(assets,records,'5d','gains',now).find(x=>x.asset.id==='win').trend,-40);
   assert.ok(Math.abs(rankAssets(assets,records,'24h','gains',now).find(x=>x.asset.id==='win').trend-20)<1e-10);
 });
-test('new and previously saved dashboards default to descending performance and keep custom preference',()=>{
+test('default losses sorts legacy default gains once and persists subsequent preferences',()=>{
   const d=newDashboard();
-  assert.equal(d.prefs.sort,'gains');
+  assert.equal(d.prefs.sort,'losses');
   delete d.prefs.sort;
-  assert.equal(validate(d).prefs.sort,'gains');
+  assert.equal(validate(d).prefs.sort,'losses');
+  d.prefs.sort='gains'; delete d.prefs.sortVersion;
+  assert.equal(validate(d).prefs.sort,'losses');
   d.prefs.sort='custom';
   assert.equal(validate(d).prefs.sort,'custom');
+  const next=validate(d);
+  next.prefs.sort='gains';
+  assert.equal(validate(next).prefs.sort,'gains');
+  assert.equal(next.prefs.axisDetails,false);
+  next.prefs.axisDetails=true;
+  assert.equal(validate(next).prefs.axisDetails,true);
+  next.prefs.axisDetails='true';
+  assert.equal(validate(next).prefs.axisDetails,false);
+});
+test('copy and removal mutate only the active collection, not the catalog or original',()=>{
+  const d=newDashboard(),original=current(d),asset=original.assets[0];
+  const membership=[...original.assets];
+  createCollection(d,'Mi panel',true);
+  assert.notEqual(current(d).id,original.id);
+  assert.deepEqual(current(d).assets,membership);
+  assert.ok(removeInstrument(d,asset));
+  assert.equal(removeInstrument(d,asset),false);
+  assert.ok(instrument(d,asset));
+  assert.deepEqual(original.assets,membership);
+  assert.ok(!current(d).assets.includes(asset));
+  assert.ok(!current(validate(d)).assets.includes(asset));
 });
 
 test('US scope keeps Nasdaq and NYSE listings visible without deleting international holdings',() => {
@@ -138,4 +162,10 @@ test('coverage removal needs both historical and quote failures, never a quota o
   assert.ok(!noProviderCoverage({seriesError:{code:'DAILY_LIMIT'},quoteError:no}));
   assert.ok(!noProviderCoverage({seriesError:no,quoteError:{...no,fallbackError:{code:'NETWORK'}}}));
   assert.ok(!noProviderCoverage({seriesError:no,quoteError:no,quote:{price:10}}));
+});
+
+test('detailed monetary axes append the actual data currency',()=>{
+  assert.equal(priceAxisLabel(123.4,'USD'),'123,40 USD');
+  assert.equal(priceAxisLabel(12,'EUR'),'12,00 EUR');
+  assert.equal(priceAxisLabel(12,''),'12,00');
 });

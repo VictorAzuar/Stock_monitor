@@ -86,7 +86,7 @@ export function manage(d) {
   const c = current(d);
   show('Gestionar colección',`<form id="rename"><label>Nombre<input name="name" value="${esc(c.name)}" required maxlength="64"></label>
     ${submit('Guardar nombre')}</form><div class="section stack">
-    ${action('duplicate','Duplicar colección','folder') }
+    ${action('duplicate','Guardar como nueva colección','folder') }
     ${action('create','Crear colección','add')}
     ${d.collections.length > 1 ? action('remove-group','Eliminar colección','','danger') : ''}</div>
     <div class="section"><h3>Orden de tarjetas</h3>${c.assets.map((id,i) => {
@@ -97,9 +97,9 @@ export function manage(d) {
     }).join('') || '<p>La colección está vacía.</p>'}</div>`);
 }
 export function collectionForm(d,copy,connected=false) {
-  show(copy ? 'Duplicar colección' : 'Crear colección',`<form id="${copy ? 'copy' : 'create'}">
+  show(copy ? 'Guardar como nueva colección' : 'Crear colección',`<form id="${copy ? 'copy' : 'create'}">
     <label>Nombre<input required autofocus maxlength="64" name="name" value="${copy ? esc((current(d).name + ' · copia').slice(0,64)) : ''}"></label>
-    ${copy?'':`<div class="collection-picker">
+    ${copy?`<p class="hint">Se copiarán los ${current(d).assets.length} activos guardados en «${esc(current(d).name)}». La colección original conservará su composición actual.</p>`:`<div class="collection-picker">
       <h3>Activos de la colección</h3>
       <div class="collection-query"><label>Empresa o ticker<input name="collectionQuery" type="search" placeholder="Buscar por nombre o símbolo" maxlength="60"></label>
       ${connected?action('collection-search','Buscar','search'):''}</div>
@@ -107,7 +107,7 @@ export function collectionForm(d,copy,connected=false) {
       <div id="collection-results" class="results" aria-label="Activos disponibles"></div>
       <p class="hint">Puedes seleccionar varios activos antes de crear la colección.</p>
     </div>`}
-    ${submit('Crear colección')}</form>`,'',copy?'copy':'create');
+    ${submit(copy?'Guardar como nueva colección':'Crear colección')}</form>`,'',copy?'copy':'create');
 }
 export function collectionResults(d,query,remote,draft) {
   const q=query.trim().toLocaleLowerCase();

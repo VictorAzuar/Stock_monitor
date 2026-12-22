@@ -26,6 +26,7 @@ export function sidebar(d,quick=false) {
   return `<nav aria-label="Colecciones"><div class="row"><h3>Colecciones</h3>${btn('create','add','Crear colección')}</div>
     ${d.collections.map(c => `<button class="collection ${c.id === d.prefs.collection ? 'selected' : ''}" data-act="group" data-id="${esc(c.id)}">
       ${icon(menus[Number(c.id.split('-')[1])] || 'folder')}<span>${esc(c.name)}</span><small>${c.assets.filter(id => availableAsset(instrument(d,id))).length}</small></button>`).join('')}
+    ${action('duplicate','Guardar como nueva colección','folder','save-collection')}
     </nav>${quick?`<div class="rail-visual"><h3>Vista</h3>
     ${visualizationFields(d)}
     <div class="rail-shortcuts">
@@ -73,8 +74,9 @@ function visualizationFields(d) {
   const p = d.prefs;
   return `<label>Visualización<select data-pref="mode">${options(modes,p.mode)}</select></label>
     ${!['cards','calendar'].includes(p.mode) ? `<label>Divisa de comparación<select data-pref="currency">${options({local:'Divisa local',EUR:'EUR',USD:'USD'},p.currency)}</select></label>${p.mode === 'smooth' ? `<label>Periodos de la media<input aria-label="Periodos de la media" data-pref="sma" type="number" min="2" max="50" value="${p.sma}"></label>` : ''}<details><summary>Cómo se calcula</summary><p class="hint">${p.mode === 'normalized' ? 'Base 0 % en la primera muestra válida de cada serie.' : 'Cambio entre muestras consecutivas. Se omiten los saltos intradía.'} ${p.currency === 'local' ? 'En divisa local, sin conversión.' : 'Solo con cambios de la misma fecha o intervalo.'}</p></details>` : ''}
-    ${p.mode === 'cards' ? `<label>Orden de tarjetas<select data-pref="sort">${options({gains:'Mayor subida',losses:'Mayor caída',custom:'Orden manual'},p.sort)}</select></label>
-    <label>Densidad<select data-pref="layout">${options({normal:'Normal',compact:'Compacta'},p.layout)}</select></label>` : ''}`;
+    ${p.mode === 'cards' ? `<label>Orden de tarjetas<select data-pref="sort">${options({losses:'Mayor caída',gains:'Mayor subida',custom:'Orden manual'},p.sort)}</select></label>
+    <label>Densidad<select data-pref="layout">${options({normal:'Normal',compact:'Compacta'},p.layout)}</select></label>
+    <label class="inline axis-option" title="Mostrar la divisa en el eje de precios y la referencia temporal de la gráfica"><input type="checkbox" data-pref="axisDetails" ${p.axisDetails?'checked':''}>Detalles de ejes</label>` : ''}`;
 }
 const fullscreenLabel=()=>typeof document!=='undefined' && document.fullscreenElement?'Salir de pantalla completa':'Pantalla completa';
 export function viewOptions(d) {
@@ -83,6 +85,7 @@ export function viewOptions(d) {
     ${visualizationFields(d)}
     ${action('appearance','Estilo y presets','theme')}
     ${action('fullscreen',fullscreenLabel(),'expand')}
+    ${action('duplicate','Guardar como nueva colección','folder')}
     <div class="actions">${action('manage','Gestionar colección','more')}${action('theme','Cambiar tema',p.theme === 'dark' ? 'theme' : 'moon')}</div>
     <p class="hint">Mercados activos: EE. UU. · Nasdaq, NYSE y otras bolsas compatibles. Las cotizaciones internacionales guardadas se conservan ocultas.</p>
     ${action('settings','Configuración','settings')}</div>`;
@@ -100,7 +103,7 @@ export function cardHead(a,full=false) {
   return `<div class="row card-head">${badge(a)}<div class="identity"><div><b>${esc(a.ticker)}</b>
     <span>${esc(a.exchange)} · ${esc(a.currency)}${['ETF','ADR'].includes(a.type) ? ' · ' + a.type : ''}</span></div>
     <div class="company">${esc(a.name)}</div></div>
-    ${full ? '' : btn('asset','more','Opciones de ' + a.ticker,'',a.id) + btn('expand','expand','Ampliar ' + a.ticker,'',a.id)}</div>`;
+    ${full ? '' : btn('asset','more','Opciones de ' + a.ticker,'',a.id) + btn('expand','expand','Ampliar ' + a.ticker,'',a.id) + btn('remove','close','Quitar ' + a.ticker + ' de esta colección','remove-card',a.id)}</div>`;
 }
 
 function article(n,d,a) {
@@ -184,7 +187,8 @@ export function quoteView(q) {
   const diff = valid(q.previousClose) ? q.price-q.previousClose : null;
   const state = q.open === true ? 'Abierto' : q.open === false ? 'Cerrado' : 'Estado desconocido';
   return `<div class="row price"><b>${num(q.price)} <small>${esc(q.currency)}</small></b>
-    <div class="${sign(diff)}">${num(diff,true)} · ${pct(change(q.previousClose,q.price))}<small>vs. cierre anterior</small></div></div>
+    <div class="quote-change ${sign(diff)}" title="Variación absoluta en ${esc(q.currency)} y variación porcentual respecto al cierre anterior">
+      ${num(diff,true)}${Number.isFinite(diff)?' '+esc(q.currency):''} · ${pct(change(q.previousClose,q.price))}<small>vs. cierre anterior</small></div></div>
     <div class="quote-meta">${state} · ${quality(q)}<br>${providers[q.provider]} · ${timeLabel(q.time)}</div>
     `;
 }
@@ -199,10 +203,10 @@ export function priceView(d,a,r,connected,full,window=d.prefs.window) {
   const latest = !r?.quote && final ? `<div class="price"><b>${num(final.close)} <small>${esc(series.currency || a.currency)}</small></b></div>` : '';
   const html = (r?.quote ? quoteView(r.quote) : latest || '<div class="price"><b>—</b></div>') +
     (points.length ? `<div class="row trend"><span>${session ? 'Última sesión · ' + session : 'Ventana · ' + windows[window]}</span>
-      <strong class="${sign(trend)}">${pct(trend)}</strong></div>
+      <strong class="${sign(trend)}" title="Variación porcentual entre la primera y la última muestra de la ventana mostrada">${pct(trend)}</strong></div>
       <div class="plot"></div>
       ${full ? '' : '<div class="cursor card-cursor"></div>'}
-      <div class="quote-meta">Twelve Data · ${timeLabel(final.time, series.interval === '1day')}${quality(final) === 'Obsoleto' ? ' · obsoleto' : ''}${series.dropped ? ' · muestras incompletas' : ''}</div>` :
+      <div class="quote-meta">Twelve Data · ${timeLabel(final.time, series.interval === '1day')}${quality(final) === 'Obsoleto' ? ' · obsoleto' : ''}${d.prefs.axisDetails ? (series.interval === '1day' ? ' · Fecha de sesión' : ' · Hora local') : ''}${series.dropped ? ' · muestras incompletas' : ''}</div>` :
       `<small class="placeholder">${['RATE_LIMIT','DAILY_LIMIT'].includes(r?.seriesError?.code) ? 'Esperando créditos' : r?.seriesError ? 'Histórico no disponible' : series ? 'Sin muestras en la ventana' : 'Consultando mercado…'}</small>`)
     + compactIssues(warnings,!!(points.length||r?.quote),stale);
   return { html, points, trend, interval:series?.interval, currency:series?.currency || a.currency, full };

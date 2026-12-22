@@ -24,7 +24,11 @@ const cursorDate = (t,daily) => new Date(t*1000).toLocaleString('es-ES',daily
 const cursorValue = (x,percent,currency) => x.toLocaleString('es-ES',{ minimumFractionDigits:2,
   maximumFractionDigits:Math.abs(x) < 1 && x ? 4 : 2 }) + (percent ? '%' : currency ? ' ' + currency : '');
 
-export function draw(node, rows, { interactive=false, scrub=false, full=false, compact=false, percent=false, interval, currency, onCursor }={}) {
+// The currency suffix is opt-in to retain the compact default scale.
+export const priceAxisLabel = (value,currency) => value.toLocaleString('es-ES',{
+  minimumFractionDigits:2,maximumFractionDigits:2
+}) + (currency?' '+currency:'');
+export function draw(node, rows, { interactive=false, scrub=false, full=false, compact=false, percent=false, interval, currency, axisDetails=false, onCursor }={}) {
   dispose(node);
   const css = getComputedStyle(document.documentElement);
   const color = key => css.getPropertyValue('--' + key).trim();
@@ -56,7 +60,7 @@ export function draw(node, rows, { interactive=false, scrub=false, full=false, c
     if (!row.points.some(p => Number.isFinite(p.value))) continue;
     const base = { lineWidth:compact ? 1 : 2, priceLineVisible:false, lastValueVisible:false, crosshairMarkerVisible:interactive || scrub,
       priceFormat:percent ? { type:'custom', minMove:0.001, formatter:x => x.toFixed(2) + '%' }
-        : { type:'price', precision:2, minMove:0.01 } };
+        : axisDetails && currency ? { type:'custom',minMove:0.01,formatter:x=>priceAxisLabel(x,currency) } : { type:'price', precision:2, minMove:0.01 } };
     const s = percent ? chart.addSeries(LineSeries,{ ...base, color:row.color }) :
       chart.addSeries(AreaSeries,{ ...base, lineColor:row.color, topColor:row.color + '45', bottomColor:row.color + '00' });
     // Hide the connecting stroke across missing intraday observations.

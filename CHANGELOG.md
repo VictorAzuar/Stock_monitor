@@ -1,5 +1,11 @@
 # Cambios
 
+## Gestión rápida de tarjetas · 22 de diciembre de 2026
+
+- Quitar activos desde la cabecera de la tarjeta y guardar la colección activa como una copia independiente, manteniendo el resto de datos en memoria.
+- Mayor caída como orden inicial; migración del antiguo valor por defecto y conservación de futuras preferencias.
+- Cambio absoluto y porcentual respecto al cierre anterior etiquetado; opción persistente para mostrar unidades en el eje de precios y referencia temporal.
+
 ## Ajuste adaptable del monitor · 22 de diciembre de 2026
 
 - Alto de fila calculado a partir del espacio real disponible, sin límite máximo: tres filas y desplazamiento cuando se alcanza el mínimo legible. Cabecera y barra lateral encajadas en la ventana.

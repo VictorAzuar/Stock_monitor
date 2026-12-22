@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {validDay,calendarPeriods,shiftCalendar,isoWeek,expandedPeriods,focusPeriod,shiftPeriod,calendarTargets,calendarEvents,fetchCalendar,calendarView} from '../docs/js/calendar.js';
 import {newDashboard,validate} from '../docs/js/dashboards.js';
 import {secondaryMode,setMode,toggleMode} from '../docs/js/config.js';
-import {feed,compactFeed,desktopFeed,desktopFeedContent,sidebar,viewOptions,controls,windowSelector,priceView} from '../docs/js/view.js';
+import {feed,compactFeed,desktopFeed,desktopFeedContent,sidebar,viewOptions,controls,windowSelector,priceView,quoteView,cardHead} from '../docs/js/view.js';
 import {saveCustomStyle,matchingStyle,classicStyle,builtInStyles} from '../docs/js/appearance.js';
 import {save,load} from '../docs/js/storage.js';
 test('calendar zoom uses calendar dates, Monday weeks, leap days and year boundaries',()=>{
@@ -118,7 +118,7 @@ test('desktop feed shows independent counters and only renders the requested det
 test('desktop rail uses the same view preference fields without changing the mobile dashboard menu',()=>{
   const d=newDashboard();
   assert.doesNotMatch(sidebar(d),/data-pref="mode"/);
-  for(const pref of ['mode','sort','layout']){
+  for(const pref of ['mode','sort','layout','axisDetails']){
     assert.ok(sidebar(d,true).includes('data-pref="'+pref+'"'));
     assert.ok(viewOptions(d).includes('data-pref="'+pref+'"'));
   }
@@ -139,4 +139,24 @@ test('expanded chart uses its own time window without changing the dashboard pre
   assert.equal(d.prefs.window,'1m');
   assert.match(windowSelector('5d','expanded-window'),/data-act="expanded-window" data-id="5d" aria-pressed="true"/);
   assert.match(controls(d,3),/data-act="window" data-id="1m" aria-pressed="true"/);
+});
+
+test('quote shows absolute and percentage change against prior close, independently of chart trend',()=>{
+  const d=newDashboard(),a=d.instruments[0];
+  const q={price:90,previousClose:100,currency:'USD',provider:'fh',time:Math.floor(Date.now()/1000),open:true};
+  const html=quoteView(q);
+  assert.match(html,/-10,00 USD · -10,00 %/);
+  assert.match(html,/vs\. cierre anterior/);
+  assert.match(cardHead(a),/data-act="expand".*data-act="remove"/);
+  assert.doesNotMatch(cardHead(a,true),/data-act="remove"/);
+  assert.match(sidebar(d),/Guardar como nueva colección/);
+  const now=Math.floor(Date.now()/86400000)*86400;
+  const r={quote:q,series:{interval:'1day',currency:'USD',points:[{time:now-86400,close:80},{time:now,close:90}]}};
+  d.prefs.window='5d';
+  assert.doesNotMatch(priceView(d,a,r,true,false).html,/Fecha de sesión/);
+  d.prefs.axisDetails=true;
+  const detailed=priceView(d,a,r,true,false);
+  assert.equal(detailed.trend,12.5);
+  assert.match(detailed.html,/Fecha de sesión/);
+  assert.match(viewOptions(d),/data-pref="axisDetails" checked/);
 });

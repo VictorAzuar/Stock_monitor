@@ -39,7 +39,7 @@ export function clip(points, window, timezone, now = seconds()) {
 
 // Rank by the same local-currency percentage shown in each card. Missing or
 // single-sample series do not represent a zero return; ties keep custom order.
-export function rankAssets(assets,records,window,order='gains',now=seconds()) {
+export function rankAssets(assets,records,window,order='losses',now=seconds()) {
   const values=assets.map((asset,index)=>{
     const {points}=clip(records.get(asset.id)?.series?.points || [],window,asset.timezone,now);
     return {asset,index,trend:points.length>1 ? change(points[0].close,points.at(-1).close) : null};

@@ -1,7 +1,7 @@
 import { calendarView, calendarTargets, fetchCalendar, shiftCalendar, shiftPeriod, focusPeriod, validDay, today, scales } from './calendar.js';
 import { applyAppearance, allStyles, selectedStyle, classicStyle, validStyle, normalizeStyle, saveCustomStyle } from './appearance.js';
 import { availableAsset, noProviderCoverage, setMode, toggleMode, windows } from './config.js';
-import { current, instrument, addInstrument, createCollection, newDashboard, move, validate } from './dashboards.js';
+import { current, instrument, addInstrument, createCollection, newDashboard, removeInstrument, move, validate } from './dashboards.js';
 import { load, save, snapshot, download, csv, workerOrigin, endpointKey, rememberKey, roleKey } from './storage.js';
 import { align, clip, isoDate, quality, seconds, rankAssets } from './analytics.js';
 import { Session, describe } from './market-data.js';
@@ -431,7 +431,7 @@ function paintPrice(node,a,r,full=false) {
   const color = getComputedStyle(document.documentElement).getPropertyValue(view.trend < 0 ? '--plot-negative' : view.trend > 0 ? '--plot-positive' : '--accent').trim();
   const rows = [{ label:a.ticker,color,points:view.points.map(p => ({ time:p.time,value:p.close })) }];
   const chart = draw(target.querySelector('.plot'),rows,{ interactive:full && expandedZoom,scrub:!full || !expandedZoom,full,
-    compact:!full && d.prefs.layout === 'compact',interval:view.interval,currency:view.currency,
+    compact:!full && d.prefs.layout === 'compact',interval:view.interval,currency:view.currency,axisDetails:d.prefs.axisDetails,
     onCursor:s => { const out = full ? modal.querySelector('.cursor') : target.querySelector('.cursor');
       if (out) out.textContent=s; } });
   if (full) compareChart = chart;
@@ -610,7 +610,7 @@ function retry(a,error,attempt) {
 
 function fetchCard(a,attempt=0) {
   const api = session, run = epoch;
-  if (!api || !a || unavailable.has(a.id) || document.hidden || records.get(a.id)?.busy) return;
+  if (!api || !a || !current(d).assets.includes(a.id) || unavailable.has(a.id) || document.hidden || records.get(a.id)?.busy) return;
   const p = { ...d.prefs };
   const showCard = p.mode === 'cards';
   const previous = records.get(a.id);
@@ -918,7 +918,24 @@ async function click(act,id,keyboard=false) {
       if (d.collections.length < 2 || !confirm('¿Eliminar la colección «' + c.name + '»?')) return;
       d.collections=d.collections.filter(x => x.id !== c.id);
       d.prefs.collection=d.collections[0].id; break;
-    case 'remove': c.assets=c.assets.filter(x => x !== id); hidden.delete(id); break;
+    case 'remove': {
+      if(!removeInstrument(d,id))return;
+      hidden.delete(id); more.delete(id); unavailable.delete(id);
+      // Leave every other chart, record and feed running; no full refetch.
+      if(d.prefs.mode!=='cards')break;
+      modal.close();
+      rankScan=null;
+      clearTimeout(retries.get(id)); retries.delete(id);
+      records.delete(id); visible.delete(id);
+      const node=cards.get(id);
+      if(node){observer?.unobserve(node);dispose(node);node.remove();}
+      cards.delete(id); assets=assets.filter(asset=>asset.id!==id);
+      const stored=persist();
+      if(!assets.length)render();
+      else {renderSidebar();queueLayout();scheduleOrder();startRankScan();}
+      if(stored)toast(a.ticker+' quitado de '+c.name);
+      return;
+    }
     case 'up':
     case 'down': {
       const top = modal.scrollTop;
@@ -1101,7 +1118,16 @@ modal.addEventListener('submit',async e => {
       case 'create':
         if(!await finishCollection(form,v.name.trim()))return;
         break;
-      case 'copy': createCollection(d,v.name.trim(),true); hidden.clear(); break;
+      case 'copy': {
+        createCollection(d,v.name.trim(),true);
+        const stored=persist();
+        modal.close();
+        // Identical membership: retain the existing records, chart nodes and visibility.
+        $('#top').innerHTML=header(d,!!session,diag,isOwner(),railOpen);
+        renderSidebar();
+        if(stored)toast('Colección guardada: '+current(d).name);
+        return;
+      }
       case 'rename': current(d).name=v.name.trim(); break;
       case 'manual': return addManual(v);
       case 'new-entity': {
@@ -1165,7 +1191,7 @@ document.addEventListener('change',async e => {
   if (!pref) return;
   if (pref === 'market') return;
   if (pref==='mode') { setMode(d.prefs,t.value); return saveRender(); }
-  d.prefs[pref]=pref === 'sma' ? Math.min(50,Math.max(2,Math.round(+t.value))) : pref === 'refresh' ? +t.value : t.value;
+  d.prefs[pref]=pref === 'sma' ? Math.min(50,Math.max(2,Math.round(+t.value))) : pref === 'refresh' ? +t.value : pref === 'axisDetails' ? t.checked : t.value;
   if (pref === 'layout') {
     d.prefs.layout = t.value === 'compact' ? 'compact' : 'normal';
     board.classList.toggle('compact',d.prefs.layout === 'compact');
@@ -1173,8 +1199,14 @@ document.addEventListener('change',async e => {
     for (const asset of assets) paint(asset);
     return;
   }
+  if (pref === 'axisDetails') {
+    persist();renderSidebar();
+    if(d.prefs.mode==='cards')for(const asset of assets)paint(asset,'price');
+    return;
+  }
   if (pref === 'sort') {
-    if (!['gains','losses','custom'].includes(d.prefs.sort)) d.prefs.sort='gains';
+    if (!['gains','losses','custom'].includes(d.prefs.sort)) d.prefs.sort='losses';
+    d.prefs.sortVersion=2;
     persist();
     renderSidebar();
     if (d.prefs.sort==='custom') rankScan=null;

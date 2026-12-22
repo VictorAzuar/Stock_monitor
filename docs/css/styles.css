@@ -626,3 +626,20 @@ label.color-field { display:flex; flex-direction:column; gap:5px }
 .full .modal-body>.body>*:not(.plot) { flex:none }
 .full .modal-head { flex-wrap:wrap }
 .full .modal-head .expanded-periods { position:static; flex:1 0 100%; padding:0; margin:0 }
+
+/* Membership actions are deliberately separate from the chart's fullscreen control. */
+button.icon.remove-card:hover,button.icon.remove-card:focus-visible,button.icon.remove-card:active {
+  color:var(--red); background:color-mix(in srgb,var(--red) 12%,transparent)
+}
+.save-collection { justify-content:flex-start; text-align:left; font-size:12px; min-height:36px }
+#rail nav .save-collection { padding:6px 9px; font-size:12px; }
+#rail .rail-visual label.axis-option { display:flex; flex-direction:row; min-height:24px; align-items:center; gap:7px }
+#rail .rail-visual .axis-option input { width:16px; height:16px; min-height:16px; padding:0; flex:none }
+dialog { overflow:auto }
+.price>div.quote-change { white-space:nowrap }
+.price>div.quote-change small { display:block; font-size:10px; line-height:1.25; color:var(--muted) }
+.compact .card-head button.icon { width:24px }
+.compact .price>div.quote-change small { font-size:9px }
+@media (min-width:1000px) and (hover:hover) and (pointer:fine) {
+  .grid .card .price>div.quote-change small { display:block; font-size:9px }
+}
