@@ -35,7 +35,7 @@ try {
     const req=route.request(),url=new URL(req.url()),path=url.pathname,asset=url.searchParams.get('asset');
     const headers={'Access-Control-Allow-Origin':new URL(srv.url).origin,'Access-Control-Allow-Headers':'Authorization','Access-Control-Allow-Methods':'GET, OPTIONS'};
     if(req.method()==='OPTIONS')return route.fulfill({status:204,headers});
-    calls.push(path);
+    calls.push({path,asset,window:url.searchParams.get('window')});
     const data=path.endsWith('/access')?{role:'owner'}:path.endsWith('/diagnostics')?{td:{ok:true},fh:{ok:true}}
       :path.endsWith('/series')?{asset,provider:'td',currency:'USD',interval:'1day',timeKind:'session-date',retrievedAt:now,points:Array.from({length:25},(_,i)=>({time:now-(24-i)*86400,close:120+i}))}
       :path.endsWith('/quotes')?url.searchParams.get('assets').split(',').map(asset=>({asset,provider:'td',currency:'USD',price:145,previousClose:144,time:now,open:true}))
@@ -54,12 +54,16 @@ try {
   await page.waitForFunction(()=>Number(document.querySelector('.card [data-act=open-news] b')?.textContent)>=8);
   await page.waitForFunction(()=>[...document.querySelectorAll('.card')].every(card=>card.querySelector('.plot canvas')&&/^\d+$/.test(card.querySelector('[data-act=open-news] b')?.textContent)));
   const grid=()=>page.locator('#board').evaluate(el=>({columns:getComputedStyle(el).gridTemplateColumns.split(' ').length,rects:[...el.querySelectorAll('.card')].map(card=>{const r=card.getBoundingClientRect();return [r.x,r.y,r.width,r.height];})}));
+  await page.waitForFunction(()=>document.querySelector('.card').getBoundingClientRect().height>320);
   const full=await grid();
   assert.equal(full.columns,7);
   assert.equal(full.rects.length,21);
-  assert.equal(new Set(full.rects.map(r=>r[3])).size,1);
+  assert.ok(Math.max(...full.rects.map(r=>r[3]))-Math.min(...full.rects.map(r=>r[3]))<1);
   assert.equal(new Set(full.rects.map(r=>r[1])).size,3);
   assert.ok(full.rects.at(-1)[1]+full.rects.at(-1)[3]<=1440,'3 rows visible');
+  assert.ok(full.rects.at(-1)[1]+full.rects.at(-1)[3]>=1390,'three rows fill available height');
+  assert.equal(await page.locator('.add-slot').count(),0);
+  assert.ok((await page.locator('.card .plot').first().boundingBox()).height>180,'taller chart');
   assert.equal(await page.locator('#board .headline').count(),0);
   assert.equal(await page.locator('#rail').isVisible(),false);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),2560);
@@ -98,6 +102,17 @@ try {
   const box=await pop.boundingBox();
   assert.ok(box.x>=0&&box.y>=0&&box.x+box.width<=2560&&box.y+box.height<=1440);
   await page.keyboard.press('Escape');
+  // Full-screen period selection only requests the focused asset, not the board.
+  const focusedId=await first.getAttribute('data-id'),periodBefore=calls.length;
+  await first.locator('[data-act=expand]').click();
+  assert.equal(await page.locator('#modal [data-act=expanded-window][aria-pressed=true]').getAttribute('data-id'),'1m');
+  await page.locator('#modal [data-act=expanded-window][data-id="3m"]').click();
+  await page.waitForFunction(()=>document.querySelector('#modal .trend')?.textContent.includes('3 m'));
+  assert.equal(await page.locator('#controls [data-act=window][aria-pressed=true]').getAttribute('data-id'),'1m');
+  assert.deepEqual(calls.slice(periodBefore).filter(x=>x.path.endsWith('/series')).map(x=>[x.asset,x.window]),[[focusedId,'3m']]);
+  assert.ok(calls.slice(periodBefore).every(x=>x.path.endsWith('/series')));
+  await page.locator('#modal [data-act=close]').click();
+  await page.waitForSelector('#modal',{state:'hidden'});
   // Rail toggles without re-rendering cards or asking for data.
   const firstNode=await first.elementHandle();
   const before=calls.length;
@@ -105,6 +120,10 @@ try {
   assert.equal(await page.locator('#rail').isVisible(),true);
   assert.equal(await page.locator('#top [data-act=rail]').getAttribute('aria-expanded'),'true');
   assert.ok(await firstNode.evaluate(el=>el.isConnected));
+  const railBox=await page.locator('#rail').boundingBox();
+  assert.ok(Math.abs(railBox.y+railBox.height-1440)<2,'rail fits the viewport without scrolling the page');
+  const railSettings=await page.locator('#rail [data-act=settings]').boundingBox();
+  assert.ok(railSettings.y+railSettings.height<=1440);
   await page.selectOption('#rail [data-pref=sort]','custom');
   await page.click('#top [data-act=view-options]');
   assert.equal(await page.locator('#modal [data-pref=sort]').inputValue(),'custom');
@@ -123,18 +142,44 @@ try {
   await page.setViewportSize({width:2560,height:1440});
   assert.equal((await grid()).columns,7);
   await page.setViewportSize({width:2560,height:1030});
+  await page.waitForFunction(()=>document.querySelector('.card').getBoundingClientRect().height<330);
   assert.ok((await grid()).rects.at(-1)[1]+(await grid()).rects.at(-1)[3]<=1030,'three rows at shorter desktop height');
   await last.locator('[data-act=open-news]').click();
   const edgeBox=await pop.boundingBox();
   assert.ok(edgeBox.x>=0&&edgeBox.y>=0&&edgeBox.x+edgeBox.width<=2560&&edgeBox.y+edgeBox.height<=1030);
   await page.keyboard.press('Escape');
+  // Reproduce the user's 1280px-wide tall viewport with eight instruments.
+  await page.setViewportSize({width:1280,height:1350});
+  await page.locator('#top [data-act=menu]').click();
+  await page.locator('#modal [data-act=create]').click();
+  await page.fill('#create [name=name]','Selección múltiple');
+  for(const ticker of ['AMD','GOOGL','META','AMZN','ORCL','MSFT','NVDA','AAPL']){
+    await page.fill('#create [name=collectionQuery]',ticker);
+    await page.locator('#collection-results [data-id$=":'+ticker+'"]').click();
+  }
+  assert.equal(await page.locator('#collection-selection .collection-chip').count(),8);
+  await page.fill('#create [name=collectionQuery]','AMD');
+  assert.equal(await page.locator('#collection-results [data-id="XNAS:AMD"]').getAttribute('aria-pressed'),'true');
+  await page.click('#create button[type=submit]');
+  await page.waitForSelector('#modal',{state:'hidden'});
+  await page.waitForFunction(()=>document.querySelectorAll('#board .card').length===8&&document.querySelectorAll('.add-slot').length===1);
+  const tall=await grid();
+  assert.equal(tall.columns,3);
+  assert.ok(tall.rects[0][3]>380,'tall viewport fills remaining space');
+  assert.ok(Math.max(...tall.rects.map(r=>r[3]))-Math.min(...tall.rects.map(r=>r[3]))<1);
+  const slot=await page.locator('#board .add-slot').boundingBox();
+  assert.ok(Math.abs(slot.height-tall.rects[0][3])<1);
+  await page.locator('#board .add-slot').click();
+  await page.fill('#search [name=q]','AVGO');
+  await page.locator('#results [data-id="XNAS:AVGO"]').click();
+  await page.waitForFunction(()=>document.querySelectorAll('#board .card').length===9&&document.querySelectorAll('.add-slot').length===0);
   await page.setViewportSize({width:2560,height:1440});
   await page.click('#top [data-act=rail]');
   await page.reload();
   await page.waitForSelector('#rail');
   assert.equal(await page.locator('#top [data-act=rail]').getAttribute('aria-expanded'),'true');
   assert.deepEqual(errors,[]);
-  console.log('✓ Desktop: 7×3 uniform grid, 1280px layout, interactive floating feeds, rail shortcuts and persistence.');
+  console.log('✓ Desktop: adaptive row heights, floating feeds, rail, multi-select, empty slots and focused period isolation.');
 } finally {
   await browser.close();srv.close();
 }

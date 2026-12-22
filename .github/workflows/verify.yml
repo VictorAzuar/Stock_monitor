@@ -33,5 +33,7 @@ jobs:
       - run: npm run check:worker
       - run: node tests/provider-runtime.js
       - run: npx playwright install --with-deps --only-shell chromium
+        id: install-browser
       - run: npm run test:browser
       - run: node tests/desktop.js
+        if: ${{ !cancelled() && steps.install-browser.outcome == 'success' }}

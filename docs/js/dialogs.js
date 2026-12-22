@@ -96,10 +96,33 @@ export function manage(d) {
         ${i < c.assets.length-1 ? btn('down','down','Bajar ' + a.ticker,'',id) : ''}</div>`;
     }).join('') || '<p>La colección está vacía.</p>'}</div>`);
 }
-export function collectionForm(d,copy) {
+export function collectionForm(d,copy,connected=false) {
   show(copy ? 'Duplicar colección' : 'Crear colección',`<form id="${copy ? 'copy' : 'create'}">
     <label>Nombre<input required autofocus maxlength="64" name="name" value="${copy ? esc((current(d).name + ' · copia').slice(0,64)) : ''}"></label>
-    ${submit('Crear colección')}</form>`);
+    ${copy?'':`<div class="collection-picker">
+      <h3>Activos de la colección</h3>
+      <div class="collection-query"><label>Empresa o ticker<input name="collectionQuery" type="search" placeholder="Buscar por nombre o símbolo" maxlength="60"></label>
+      ${connected?action('collection-search','Buscar','search'):''}</div>
+      <div id="collection-selection" class="collection-selection" aria-live="polite"></div>
+      <div id="collection-results" class="results" aria-label="Activos disponibles"></div>
+      <p class="hint">Puedes seleccionar varios activos antes de crear la colección.</p>
+    </div>`}
+    ${submit('Crear colección')}</form>`,'',copy?'copy':'create');
+}
+export function collectionResults(d,query,remote,draft) {
+  const q=query.trim().toLocaleLowerCase();
+  const local=d.instruments.filter(a=>availableAsset(a)&&[a.name,a.ticker,a.exchange,a.mic].some(t=>t.toLocaleLowerCase().includes(q)));
+  const merged=[...new Map([...remote.filter(availableAsset),...local].map(a=>[a.id,a])).values()];
+  return merged.map(a=>`<button class="result" type="button" data-act="collection-pick" data-id="${esc(a.id)}" aria-pressed="${draft.has(a.id)}">
+    ${badge(a)}<span><b>${esc(a.ticker)} · ${esc(a.name)}</b><small>${esc(a.exchange)} · ${esc(a.currency)}</small></span>${icon(draft.has(a.id)?'check':'add')}</button>`).join('') || '<p class="hint">Sin coincidencias.</p>';
+}
+export function collectionSelection(d,draft) {
+  if(!draft.size)return '<small>Ningún activo seleccionado</small>';
+  return [...draft.values()].map(({row,entity})=>{
+    const remote=!instrument(d,row.id);
+    return `<div class="collection-chip ${remote?'remote-chip':''}"><div class="row"><b>${esc(row.ticker)}</b>${btn('collection-pick','close','Quitar '+row.ticker,'',row.id)}</div>
+      ${remote?`<label>Emisor<select data-collection-entity="${esc(row.id)}">${options({'':'Crear entidad con el nombre del activo',...entities(d)},entity||'')}</select></label>`:''}</div>`;
+  }).join('');
 }
 export function searchForm(connected) {
   show('Añadir activo',`<form id="search"><label>Empresa o ticker<input name="q" type="search" autofocus placeholder="Buscar por nombre o símbolo" maxlength="60"></label>

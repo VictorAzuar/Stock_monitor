@@ -1,5 +1,12 @@
 # Cambios
 
+## Ajuste adaptable del monitor · 22 de diciembre de 2026
+
+- Alto de fila calculado a partir del espacio real disponible, sin límite máximo: tres filas y desplazamiento cuando se alcanza el mínimo legible. Cabecera y barra lateral encajadas en la ventana.
+- Celdas vacías interactivas para añadir instrumentos y selección múltiple con búsqueda al crear colecciones.
+- Selector temporal independiente en el gráfico ampliado; solo consulta el instrumento enfocado, conservando el periodo del dashboard.
+- Las invitaciones también se abren al navegar a un enlace dentro de la misma página.
+
 ## Monitor de escritorio · 22 de diciembre de 2026
 
 - Barra lateral plegable y estado local persistente, con colecciones, controles de visualización y configuración. Se conserva el botón original de Visualización.

@@ -57,12 +57,15 @@ export function header(d,connected,diag,owner=false,railOpen=false) {
       </button>
     </div>`;
 }
+export function windowSelector(window,act='window') {
+  return `<div class="segments" role="group" aria-label="Ventana temporal">${Object.entries(windows).map(([k,v]) =>
+      `<button type="button" data-act="${act}" data-id="${k}" aria-pressed="${window === k}">${v}</button>`).join('')}</div>`;
+}
 export function controls(d,count) {
   const p = d.prefs;
   if(p.mode==='calendar') return count ? '' : `<div class="row calendar-return">${btn('quick-mode','grid','Volver a tarjetas')}</div>`;
   const next=secondaryMode(p);
-  return `<div class="filters time-controls"><div class="segments" role="group" aria-label="Ventana temporal">${Object.entries(windows).map(([k,v]) =>
-      `<button data-act="window" data-id="${k}" aria-pressed="${p.window === k}">${v}</button>`).join('')}</div>
+  return `<div class="filters time-controls">${windowSelector(p.window)}
     ${btn('quick-mode',p.mode === 'cards' ? (next==='calendar'?'calendar':'bars') : 'grid',p.mode === 'cards' ? 'Ver '+modes[next] : 'Volver a tarjetas','quick-mode')}</div>
     <small id="rank-status" class="rank-status" role="status"></small>`;
 }
@@ -185,17 +188,17 @@ export function quoteView(q) {
     <div class="quote-meta">${state} · ${quality(q)}<br>${providers[q.provider]} · ${timeLabel(q.time)}</div>
     `;
 }
-export function priceView(d,a,r,connected,full) {
+export function priceView(d,a,r,connected,full,window=d.prefs.window) {
   if (!connected) return { html:`<div class="pending"><b>—</b><span>${icon('lock')}Sin datos</span></div>` };
   const series = r?.series;
-  const { points,session } = clip(series?.points || [],d.prefs.window,a.timezone);
+  const { points,session } = clip(series?.points || [],window,a.timezone);
   const trend = points.length > 1 ? change(points[0].close,points.at(-1).close) : null;
   const warnings = [r?.quoteError,r?.quoteError?.fallbackError,r?.seriesError,r?.quote?.warning].filter(Boolean);
   const stale = Boolean(r?.quoteStale || r?.seriesStale);
   const final = points.at(-1);
   const latest = !r?.quote && final ? `<div class="price"><b>${num(final.close)} <small>${esc(series.currency || a.currency)}</small></b></div>` : '';
   const html = (r?.quote ? quoteView(r.quote) : latest || '<div class="price"><b>—</b></div>') +
-    (points.length ? `<div class="row trend"><span>${session ? 'Última sesión · ' + session : 'Ventana · ' + windows[d.prefs.window]}</span>
+    (points.length ? `<div class="row trend"><span>${session ? 'Última sesión · ' + session : 'Ventana · ' + windows[window]}</span>
       <strong class="${sign(trend)}">${pct(trend)}</strong></div>
       <div class="plot"></div>
       ${full ? '' : '<div class="cursor card-cursor"></div>'}

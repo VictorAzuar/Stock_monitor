@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {validDay,calendarPeriods,shiftCalendar,isoWeek,expandedPeriods,focusPeriod,shiftPeriod,calendarTargets,calendarEvents,fetchCalendar,calendarView} from '../docs/js/calendar.js';
 import {newDashboard,validate} from '../docs/js/dashboards.js';
 import {secondaryMode,setMode,toggleMode} from '../docs/js/config.js';
-import {feed,compactFeed,desktopFeed,desktopFeedContent,sidebar,viewOptions,controls} from '../docs/js/view.js';
+import {feed,compactFeed,desktopFeed,desktopFeedContent,sidebar,viewOptions,controls,windowSelector,priceView} from '../docs/js/view.js';
 import {saveCustomStyle,matchingStyle,classicStyle,builtInStyles} from '../docs/js/appearance.js';
 import {save,load} from '../docs/js/storage.js';
 test('calendar zoom uses calendar dates, Monday weeks, leap days and year boundaries',()=>{
@@ -125,4 +125,18 @@ test('desktop rail uses the same view preference fields without changing the mob
   setMode(d.prefs,'smooth');
   assert.match(sidebar(d,true),/data-pref="currency"/);
   assert.match(sidebar(d,true),/data-pref="sma"/);
+});
+
+test('expanded chart uses its own time window without changing the dashboard preference',()=>{
+  const d=newDashboard(),a=d.instruments[0];
+  const now=Math.floor(Date.now()/86400000)*86400;
+  d.prefs.window='1m';
+  const record={series:{interval:'1day',currency:'USD',points:Array.from({length:25},(_,i)=>({time:now-(24-i)*86400,close:100+i}))}};
+  const global=priceView(d,a,record,true,false);
+  const focused=priceView(d,a,record,true,true,'5d');
+  assert.ok(focused.points.length<global.points.length);
+  assert.match(focused.html,/Ventana · 5 d/);
+  assert.equal(d.prefs.window,'1m');
+  assert.match(windowSelector('5d','expanded-window'),/data-act="expanded-window" data-id="5d" aria-pressed="true"/);
+  assert.match(controls(d,3),/data-act="window" data-id="1m" aria-pressed="true"/);
 });

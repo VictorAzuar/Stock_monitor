@@ -1,6 +1,6 @@
 import { calendarView, calendarTargets, fetchCalendar, shiftCalendar, shiftPeriod, focusPeriod, validDay, today, scales } from './calendar.js';
 import { applyAppearance, allStyles, selectedStyle, classicStyle, validStyle, normalizeStyle, saveCustomStyle } from './appearance.js';
-import { availableAsset, noProviderCoverage, setMode, toggleMode } from './config.js';
+import { availableAsset, noProviderCoverage, setMode, toggleMode, windows } from './config.js';
 import { current, instrument, addInstrument, createCollection, newDashboard, move, validate } from './dashboards.js';
 import { load, save, snapshot, download, csv, workerOrigin, endpointKey, rememberKey, roleKey } from './storage.js';
 import { align, clip, isoDate, quality, seconds, rankAssets } from './analytics.js';
@@ -8,7 +8,7 @@ import { Session, describe } from './market-data.js';
 import { tabCacheEnabled, setTabCachePreference, TabMarketCache } from './market-cache.js';
 import { collect, itemsFor } from './news.js';
 import { draw, dispose } from './charts.js';
-import { action, btn, esc, header, sidebar, controls, notice, cardHead, priceView, feed, compactFeed, desktopFeed, desktopFeedContent, comparison } from './view.js';
+import { action, btn, esc, header, sidebar, controls, windowSelector, notice, cardHead, priceView, feed, compactFeed, desktopFeed, desktopFeedContent, comparison } from './view.js';
 import * as dialogs from './dialogs.js';
 
 const $ = s => document.querySelector(s);
@@ -25,7 +25,9 @@ document.body.append(popover);
 let activeFeed=null, leaveTimer;
 let d, origin = '', session = null, diag = null, epoch = 0, auto, toastTimer, frame;
 let assets = [], observer, remote = [], selected, compareChart, expanded;
-let expandedZoom=false;
+let expandedZoom=false, expandedWindow=null, expandedHistory=null, expandedRequest=0;
+let collectionDraft=new Map(), collectionRemote=[];
+let layoutFrame=0;
 let rankFrame=0, rankScan=null, rankTouch=new Set();
 const hidden = new Set(), more = new Set(), records = new Map(), cards = new Map(), visible = new Set();
 const retries = new Map();
@@ -141,11 +143,49 @@ function syncRail() {
     toggle.setAttribute('aria-label',toggle.title);
   }
 }
+// Only the space actually remaining after the header, controls, notices and footer
+// determines row height. CSS allocates a third to each row, and a minimum allows scroll.
+function fitDesktopBoard() {
+  layoutFrame=0;
+  if(!desktop.matches||!board.classList.contains('grid')) {
+    board.querySelectorAll('.add-slot').forEach(node=>node.remove());
+    board.style.removeProperty('--board-available');
+    return;
+  }
+  const footer=$('main footer'), main=$('main');
+  const top=board.getBoundingClientRect().top+window.scrollY;
+  const bottom=footer.getBoundingClientRect().height+parseFloat(getComputedStyle(footer).marginTop)+parseFloat(getComputedStyle(main).paddingBottom);
+  const height=Math.max(0,Math.floor(document.documentElement.clientHeight-top-bottom));
+  const size=height+'px';
+  if(board.style.getPropertyValue('--board-available')!==size)board.style.setProperty('--board-available',size);
+  if(board.querySelector('.empty:not(.empty-collection)'))return;
+  const columns=getComputedStyle(board).gridTemplateColumns.trim().split(/\s+/).length;
+  const count=cards.size;
+  if(!columns)return;
+  // Fill the visible rows (and the final partial row for longer collections).
+  const desired=Math.max(columns*3,Math.ceil(count/columns)*columns)-count;
+  const slots=[...board.querySelectorAll('.add-slot')];
+  slots.slice(desired).forEach(node=>node.remove());
+  for(let i=slots.length;i<desired;i++) {
+    const slot=document.createElement('button');
+    slot.type='button';slot.className='add-slot';slot.dataset.act='add';
+    slot.setAttribute('aria-label','Añadir activo a la colección');
+    slot.innerHTML='<span class="add-symbol" aria-hidden="true">+</span><span>Añadir activo</span>';
+    board.append(slot);
+  }
+}
+function queueLayout() {
+  if(!layoutFrame)layoutFrame=requestAnimationFrame(fitDesktopBoard);
+}
+const layoutObserver=new ResizeObserver(queueLayout);
+for(const el of [board,$('#top'),$('#controls'),$('#connection'),$('main footer')])layoutObserver.observe(el);
+window.addEventListener('resize',queueLayout);
 function toggleRail() {
   closeFeedPopover();
   railOpen=!railOpen;
   try { localStorage.setItem(railKey,String(railOpen)); } catch {/* Works for this page. */}
   syncRail();
+  queueLayout();
 }
 
 function feedAnchor() {
@@ -228,6 +268,7 @@ window.addEventListener('resize',()=>closeFeedPopover());
 window.addEventListener('scroll',()=>closeFeedPopover(),{passive:true});
 desktop.addEventListener('change',()=>{
   closeFeedPopover();
+  queueLayout();
   if(d.prefs.mode==='cards')for(const a of assets)paint(a,'feed');
 });
 document.addEventListener('fullscreenchange',renderSidebar);
@@ -252,7 +293,7 @@ function render() {
   board.className = p.mode === 'cards' ? 'grid' + (p.layout === 'compact' ? ' compact' : '') : p.mode==='calendar'?'calendar-board':'compare';
   board.replaceChildren();
   if (!assets.length) {
-    board.innerHTML = `<div class="empty"><b>${current(d).assets.some(id=>unavailable.has(id)) ? 'Sin activos con cobertura en esta ventana' : current(d).assets.length ? 'Sin activos de EE. UU. en esta colección' : 'Colección vacía'}</b>
+    board.innerHTML = `<div class="empty${current(d).assets.length?'':' empty-collection'}"><b>${current(d).assets.some(id=>unavailable.has(id)) ? 'Sin activos con cobertura en esta ventana' : current(d).assets.length ? 'Sin activos de EE. UU. en esta colección' : 'Colección vacía'}</b>
       ${action('add','Añadir activo','add','primary')}</div>`;
   } else if (p.mode === 'cards') {
     observer = new IntersectionObserver(entries => {
@@ -260,7 +301,7 @@ function render() {
         const id = entry.target.dataset.id;
         if (!entry.isIntersecting) { visible.delete(id); continue; }
         visible.add(id);
-        if (!records.has(id) || records.get(id).rankOnly) fetchCard(instrument(d,id));
+        if ((!focusedAsset()||focusedAsset()===id) && (!records.has(id) || records.get(id).rankOnly)) fetchCard(instrument(d,id));
       }
     },{ rootMargin:'50px 0px' });
     for (const a of assets) {
@@ -283,6 +324,7 @@ function render() {
     plotComparison();
     assets.filter(a => !hidden.has(a.id)).forEach(a => fetchCard(a));
   }
+  queueLayout();
   resetTimer();
 }
 function saveRender(close=true) {
@@ -292,6 +334,7 @@ function saveRender(close=true) {
 }
 function refresh() {
   if (document.hidden || !session) return;
+  if(focusedAsset()){refreshExpanded();resetTimer();return;}
   if(d.prefs.mode==='calendar'){loadCalendar();resetTimer();return;}
   for (const a of assets) {
     if (d.prefs.mode === 'cards' ? visible.has(a.id) || a.id === expanded : !hidden.has(a.id)) fetchCard(a);
@@ -331,7 +374,7 @@ window.addEventListener('pointercancel',endRankTouch,true);
 // feeds from offscreen cards. Fetch at most one background history at a time
 // and stop at the provider's daily limit; visible cards retain priority.
 function startRankScan() {
-  if (!rankedMode() || !session || document.hidden || rankScan) return;
+  if (!rankedMode() || !session || document.hidden || rankScan || focusedAsset()) return;
   const job={epoch,api:session}; rankScan=job;
   const active=()=>rankScan===job && epoch===job.epoch && rankedMode() && !document.hidden;
   (async()=>{
@@ -382,7 +425,7 @@ function startRankScan() {
 function paintPrice(node,a,r,full=false) {
   const target = node.querySelector('.body');
   dispose(target);
-  const view = priceView(d,a,r,!!session,full);
+  const view = priceView(d,a,r,!!session,full,full?(expandedWindow||d.prefs.window):d.prefs.window);
   target.innerHTML = view.html;
   if (!view.points?.length) return;
   const color = getComputedStyle(document.documentElement).getPropertyValue(view.trend < 0 ? '--plot-negative' : view.trend > 0 ? '--plot-positive' : '--accent').trim();
@@ -406,7 +449,7 @@ function paint(a,part='all') {
   if (part !== 'feed') {
     scheduleOrder();
     paintPrice(node,a,r);
-    if (expanded === a.id && modal.open && modal.dataset.kind === 'expanded') paintPrice(modal,a,r,true);
+    if (expanded === a.id && modal.open && modal.dataset.kind === 'expanded') paintPrice(modal,a,focusedRecord(a),true);
   }
   if (part !== 'price') {
     const bottom=node.querySelector('.bottom');
@@ -495,14 +538,62 @@ board.addEventListener('touchmove',e=>{
   }
 },{passive:false});
 for(const event of ['touchend','touchcancel'])board.addEventListener(event,()=>{calendarPinch=null;},{passive:true});
+function focusedAsset() {
+  return modal.open && modal.dataset.kind==='expanded' ? expanded : null;
+}
+function focusedRecord(a) {
+  const shared=records.get(a.id);
+  return expandedHistory?{...shared,series:expandedHistory.series,seriesError:expandedHistory.error,seriesStale:expandedHistory.stale}:shared;
+}
 function expand(a) {
+  if(!a)return;
   expanded = a.id;
-  expandedZoom=false;
+  expandedZoom=false;expandedWindow=d.prefs.window;expandedHistory=null;++expandedRequest;
+  rankScan=null;
   show(a.name,`${cardHead(a,true)}<div class="row"><div class="cursor"></div><div class="row expanded-tools"><button data-act="chart-zoom" aria-pressed="false">Zoom</button>${btn('fit','expand','Ajustar gráfica')}</div></div>
     <div class="body"></div><p class="hint">${session ? 'Desliza el dedo para consultar precio y fecha. Activa Zoom para ampliar o mover la gráfica.' : 'Inicia sesión para consultar el histórico.'}</p>
     ${session ? '' : action('settings','Conectar','','primary')}`,'full','expanded');
-  paintPrice(modal,a,records.get(a.id),true);
+  modal.querySelector('.modal-head').insertAdjacentHTML('beforeend',`<div class="expanded-periods">${windowSelector(expandedWindow,'expanded-window')}</div>`);
+  paintPrice(modal,a,focusedRecord(a),true);
   if (!records.has(a.id) || records.get(a.id).rankOnly) fetchCard(a);
+}
+async function loadExpandedWindow(window,force=false) {
+  const id=focusedAsset(),a=instrument(d,id);
+  if(!a||!Object.hasOwn(windows,window)||(!force&&expandedWindow===window))return;
+  expandedWindow=window;
+  const request=++expandedRequest,api=session;
+  const active=()=>focusedAsset()===id&&expandedRequest===request&&session===api;
+  for(const button of modal.querySelectorAll('[data-act=expanded-window]'))button.setAttribute('aria-pressed',String(button.dataset.id===window));
+  modal.querySelector('.cursor').textContent='';
+  const shared=records.get(id);
+  if(!force&&window===d.prefs.window&&shared?.series){expandedHistory=null;paintPrice(modal,a,focusedRecord(a),true);return;}
+  const cached=api?.peekSeries(id,window);
+  expandedHistory={series:cached?.result,stale:Boolean(cached?.stale),error:undefined};
+  paintPrice(modal,a,focusedRecord(a),true);
+  if(!api||(!force&&cached&&!cached.stale))return;
+  try {
+    const series=await api.series(id,window);
+    if(active())expandedHistory={series,stale:false};
+  } catch(error) {
+    if(active())expandedHistory={...expandedHistory,error,stale:Boolean(expandedHistory?.series)};
+  }
+  if(active())paintPrice(modal,a,focusedRecord(a),true);
+}
+function refreshExpanded() {
+  const id=focusedAsset(),a=instrument(d,id),api=session;
+  if(!a||!api)return;
+  loadExpandedWindow(expandedWindow,true);
+  api.quote(a).then(quote=>{
+    if(focusedAsset()!==id||session!==api)return;
+    const record=records.get(id)||{rankOnly:true};
+    record.quote=quote;record.quoteStale=false;delete record.quoteError;
+    records.set(id,record);paint(a,'price');
+  }).catch(error=>{
+    if(focusedAsset()!==id||session!==api)return;
+    const record=records.get(id)||{rankOnly:true};
+    record.quoteError=error;record.quoteStale=Boolean(record.quote);
+    records.set(id,record);paint(a,'price');
+  });
 }
 function retry(a,error,attempt) {
   if (error?.code !== 'RATE_LIMIT' || attempt >= 3 || retries.has(a.id)) return;
@@ -510,6 +601,7 @@ function retry(a,error,attempt) {
   retries.set(a.id,setTimeout(() => {
     retries.delete(a.id);
     if (document.hidden) return;
+    if(focusedAsset()&&focusedAsset()!==a.id){retry(a,error,attempt);return;}
     if (d.prefs.mode === 'cards' ? visible.has(a.id) || a.id === expanded : !hidden.has(a.id)) fetchCard(a,attempt+1);
     else if (rankedMode()) startRankScan();
     else records.delete(a.id);
@@ -583,6 +675,7 @@ function fetchCard(a,attempt=0) {
       if (node) { observer?.unobserve(node); dispose(node); node.remove(); }
       cards.delete(a.id); visible.delete(a.id); assets=assets.filter(x=>x.id!==a.id);
       if (!assets.length) { board.innerHTML='<div class="empty"><b>Sin activos con cobertura en esta ventana</b>'+action('refresh','Volver a comprobar','refresh')+'</div>'; }
+      queueLayout();
       toast(a.ticker+' oculto: sin cobertura de precio e histórico. Actualiza para volver a comprobar.');
       scheduleOrder();
       return;
@@ -621,6 +714,59 @@ async function connect(form,values) {
   if (values.remember === 'yes' && !remembered) toast('El navegador no pudo recordar la sesión. Puedes seguir usando el monitor.');
   else if (Object.values(diag).every(x => x.ok)) toast(remembered ? 'Sesión recordada durante 30 días.' : 'Twelve Data y Finnhub verificados.');
   if (isOwner() && !Object.values(diag).every(x => x.ok)) openSettings();
+}
+function renderCollectionPicker(selection=true) {
+  const form=$('#create');
+  if(!form)return;
+  if(selection)$('#collection-selection').innerHTML=dialogs.collectionSelection(d,collectionDraft);
+  const results=$('#collection-results'),scroll=selection?results.scrollTop:0;
+  results.innerHTML=dialogs.collectionResults(d,form.elements.collectionQuery.value,collectionRemote,collectionDraft);
+  results.scrollTop=scroll;
+}
+function pickCollectionAsset(id) {
+  if(!$('#create'))return;
+  if(collectionDraft.has(id))collectionDraft.delete(id);
+  else {
+    const row=instrument(d,id)||collectionRemote.find(a=>a.id===id);
+    if(!availableAsset(row))return;
+    collectionDraft.set(id,{row,entity:instrument(d,id)?.entity||''});
+  }
+  renderCollectionPicker();
+}
+async function searchCollection() {
+  const form=$('#create'),api=session;
+  const query=form?.elements.collectionQuery.value.trim();
+  if(!api||!query)return;
+  const rows=await api.search(query);
+  if(!form.isConnected||api!==session||form.getAttribute('aria-busy')==='true'||form.elements.collectionQuery.value.trim()!==query)return;
+  collectionRemote=rows.filter(availableAsset);
+  renderCollectionPicker(false);
+}
+async function finishCollection(form,name) {
+  const selected=[...collectionDraft.values()],api=session;
+  const controls=[...form.querySelectorAll('input,button,select')].filter(el=>!el.disabled);
+  for(const el of controls)el.disabled=true;
+  form.setAttribute('aria-busy','true');
+  try {
+    // Known listings can be loaded by the normal dashboard queue. Validate only
+    // selected remote additions before committing, without burning credits twice.
+    if(api) {
+      for(const entry of selected.filter(item=>!instrument(d,item.row.id))) {
+        if(!form.isConnected||api!==session)return false;
+        try { await api.series(entry.row.id,d.prefs.window); }
+        catch(error) { if(form.isConnected&&api===session)throw Error('No se pudo verificar '+entry.row.ticker+': '+describe(error)+'. Puedes quitarlo o reintentar.');return false; }
+      }
+    }
+    if(!form.isConnected||api!==session)return false;
+    createCollection(d,name);
+    for(const {row,entity} of selected){unavailable.delete(row.id);addInstrument(d,row,entity);}
+    hidden.clear();
+    d.prefs.market='all';
+    return true;
+  } finally {
+    form.removeAttribute('aria-busy');
+    for(const el of controls)el.disabled=false;
+  }
 }
 function include(row,entity) {
   unavailable.delete(row.id);
@@ -695,6 +841,7 @@ async function click(act,id,keyboard=false) {
       persist(); return appearanceDialog();
     }
     case 'quick-mode': toggleMode(d.prefs); break;
+    case 'expanded-window': return loadExpandedWindow(id);
     case 'chart-zoom': {
       if (!expanded || modal.dataset.kind !== 'expanded') return;
       const range=compareChart?.timeScale().getVisibleLogicalRange();
@@ -702,7 +849,7 @@ async function click(act,id,keyboard=false) {
       const button=modal.querySelector('[data-act=chart-zoom]');
       button.setAttribute('aria-pressed',String(expandedZoom));
       button.textContent=expandedZoom?'Cursor':'Zoom';
-      paintPrice(modal,instrument(d,expanded),records.get(expanded),true);
+      paintPrice(modal,instrument(d,expanded),focusedRecord(instrument(d,expanded)),true);
       if (range) compareChart?.timeScale().setVisibleLogicalRange(range);
       return;
     }
@@ -760,7 +907,11 @@ async function click(act,id,keyboard=false) {
     case 'group': d.prefs.collection = id; hidden.clear(); break;
     case 'window': unavailable.clear(); d.prefs.window = id; break;
     case 'all': d.prefs.market = 'all'; break;
-    case 'create': return dialogs.collectionForm(d,false);
+    case 'create':
+      collectionDraft=new Map();collectionRemote=[];
+      dialogs.collectionForm(d,false,!!session);renderCollectionPicker();return;
+    case 'collection-pick': return pickCollectionAsset(id);
+    case 'collection-search': return searchCollection();
     case 'duplicate': return dialogs.collectionForm(d,true);
     case 'manage': return dialogs.manage(d);
     case 'remove-group':
@@ -862,8 +1013,14 @@ document.addEventListener('click',async e => {
 });
 modal.addEventListener('close',() => {
   if (modal.open) return;
-  expanded=null; pendingInvite=null; adminEntry=false;
+  const wasFocused=expandedWindow!==null;
+  expanded=null; expandedWindow=null;expandedHistory=null;++expandedRequest;
+  collectionDraft.clear();collectionRemote=[];pendingInvite=null; adminEntry=false;
   dispose(modal); modal.replaceChildren();
+  if(wasFocused) {
+    for(const id of visible)if(!records.has(id)||records.get(id).rankOnly)fetchCard(instrument(d,id));
+    startRankScan();scheduleOrder();
+  }
 });
 function syncColorInput(t) {
   const form=$('#appearance');
@@ -884,11 +1041,20 @@ modal.addEventListener('input',e => {
   if(e.target.closest('#appearance')) {
     syncColorInput(e.target);
   }
+  if(e.target.name==='collectionQuery') {
+    collectionRemote=[];renderCollectionPicker(false);
+  }
   if (e.target.name === 'q') {
     remote=[];
     $('#results').innerHTML=dialogs.searchResults(d,e.target.value,[]);
   }
   if (e.target.name === 'kind') modal.querySelector('[name=eventDate]').required = e.target.value === 'event';
+});
+modal.addEventListener('keydown',e=>{
+  if(e.key==='Enter'&&e.target.name==='collectionQuery') {
+    e.preventDefault();
+    searchCollection().catch(error=>report(errorText(error)));
+  }
 });
 modal.addEventListener('submit',async e => {
   e.preventDefault();
@@ -933,7 +1099,9 @@ modal.addEventListener('submit',async e => {
       }
       case 'issuer': return include(selected,v.entity);
       case 'create':
-      case 'copy': createCollection(d,v.name.trim(),form.id === 'copy'); hidden.clear(); break;
+        if(!await finishCollection(form,v.name.trim()))return;
+        break;
+      case 'copy': createCollection(d,v.name.trim(),true); hidden.clear(); break;
       case 'rename': current(d).name=v.name.trim(); break;
       case 'manual': return addManual(v);
       case 'new-entity': {
@@ -955,6 +1123,11 @@ modal.addEventListener('submit',async e => {
 });
 document.addEventListener('change',async e => {
   const t = e.target;
+  if(t.dataset.collectionEntity) {
+    const item=collectionDraft.get(t.dataset.collectionEntity);
+    if(item)item.entity=t.value;
+    return;
+  }
   if(t.id==='appearance-preset') {
     const preset=allStyles(d.prefs).find(p=>p.id===t.value);
     if(preset) {
@@ -1041,25 +1214,34 @@ async function restoreSession() {
     if(modal.open&&modal.dataset.kind==='settings')openSettings();
   }
 }
-const inviteParams=new URLSearchParams(location.hash.slice(1));
-if(inviteParams.has('invite')){
-  // Remove the credential from the address bar and history immediately.
-  history.replaceState(null,'',location.pathname+location.search);
-  const code=inviteParams.get('invite');
-  try{
-    const worker=workerOrigin(inviteParams.get('worker'));
-    if(!/^guest_[a-f0-9]{64}$/.test(code))throw Error();
-    restoring=false;
-    if(roleHint!=='owner')rememberRole('guest');
-    pendingInvite={origin:worker,token:code};
-    dialogs.inviteLogin();
-    render();
-  }catch{toast('Enlace de invitación no válido.');restoreSession();}
-}else if(location.hash==='#admin'){
-  history.replaceState(null,'',location.pathname+location.search);
-  if(restoring)restoreSession();
-  else {adminEntry=true;dialogs.adminLogin(origin,false);}
-}else restoreSession();
+// A same-document invitation link (e.g. after logout) must open the form as
+// reliably as a fresh navigation. The credential is stripped immediately.
+function handleEntryHash() {
+  const inviteParams=new URLSearchParams(location.hash.slice(1));
+  if(inviteParams.has('invite')){
+    history.replaceState(null,'',location.pathname+location.search);
+    const code=inviteParams.get('invite');
+    try{
+      const worker=workerOrigin(inviteParams.get('worker'));
+      if(!/^guest_[a-f0-9]{64}$/.test(code))throw Error();
+      restoring=false;
+      if(roleHint!=='owner')rememberRole('guest');
+      pendingInvite={origin:worker,token:code};
+      dialogs.inviteLogin();
+      render();
+    }catch{toast('Enlace de invitación no válido.');restoreSession();}
+    return true;
+  }
+  if(location.hash==='#admin'){
+    history.replaceState(null,'',location.pathname+location.search);
+    if(restoring)restoreSession();
+    else {adminEntry=true;dialogs.adminLogin(origin,false);}
+    return true;
+  }
+  return false;
+}
+window.addEventListener('hashchange',handleEntryHash);
+if(!handleEntryHash())restoreSession();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => toast('Instalación sin conexión no disponible.'));
 
 
