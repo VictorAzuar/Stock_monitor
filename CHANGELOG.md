@@ -1,5 +1,11 @@
 # Cambios
 
+## Monitor de escritorio · 22 de diciembre de 2026
+
+- Barra lateral plegable y estado local persistente, con colecciones, controles de visualización y configuración. Se conserva el botón original de Visualización.
+- Cuadrícula de escritorio de altura uniforme, optimizada para tres filas y siete columnas en un monitor de 2560 × 1440 con barra cerrada. Noticias y eventos en contadores separados con detalle flotante, enlaces interactivos y cierre al salir de tarjeta y panel o pulsar Escape.
+- Se mantiene la interfaz táctil y se actualiza la caché PWA.
+
 ## Configuración por perfil · 18 de diciembre de 2026
 
 - Configuración de usuario invitado sin campos de conexión, credenciales ni herramientas de administración. Conserva preferencias, datos del panel y cierre de sesión.

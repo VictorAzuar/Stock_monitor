@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {validDay,calendarPeriods,shiftCalendar,isoWeek,expandedPeriods,focusPeriod,shiftPeriod,calendarTargets,calendarEvents,fetchCalendar,calendarView} from '../docs/js/calendar.js';
 import {newDashboard,validate} from '../docs/js/dashboards.js';
 import {secondaryMode,setMode,toggleMode} from '../docs/js/config.js';
-import {feed,compactFeed,controls} from '../docs/js/view.js';
+import {feed,compactFeed,desktopFeed,desktopFeedContent,sidebar,viewOptions,controls} from '../docs/js/view.js';
 import {saveCustomStyle,matchingStyle,classicStyle,builtInStyles} from '../docs/js/appearance.js';
 import {save,load} from '../docs/js/storage.js';
 test('calendar zoom uses calendar dates, Monday weeks, leap days and year boundaries',()=>{
@@ -99,4 +99,30 @@ test('ISO week numbers, horizontal period pages and focus do not drift across re
   assert.equal((html.match(/class="calendar-day-cell/g)||[]).length,expandedPeriods(anchor,'months').reduce((n,p)=>n+p.days.length,0));
   const week=calendarView(d,[],new Map(),anchor,'weeks',false);
   assert.match(week,/Semana 51/);assert.doesNotMatch(week,/calendar-day-cell/);
+});
+
+test('desktop feed shows independent counters and only renders the requested detail',()=>{
+  const d=newDashboard(),a=d.instruments.find(a=>a.id==='XNAS:NVDA');
+  const record={feed:{eventStatus:'ok',entries:[{id:'n',entity:a.entity,kind:'news',headline:'NOTICIA X',publishedAt:1,source:'Test',url:'https://example.com'},{id:'e',entity:a.entity,kind:'event',headline:'EVENTO X',eventDate:'2099-01-01',source:'Test'}]}};
+  const counts=desktopFeed(d,a,record,true);
+  assert.match(counts,/data-act="open-events"/);assert.match(counts,/data-act="open-news"/);
+  assert.doesNotMatch(counts,/NOTICIA X|EVENTO X/);
+  const event=desktopFeedContent(d,a,record,true,'events');
+  const news=desktopFeedContent(d,a,record,true,'news');
+  assert.match(event,/EVENTO X/);assert.doesNotMatch(event,/NOTICIA X/);
+  assert.match(news,/NOTICIA X/);assert.doesNotMatch(news,/EVENTO X/);
+  assert.match(news,/href="https:\/\/example.com"/);
+  assert.match(desktopFeedContent(d,a,{feed:{eventStatus:'error'}},true,'events'),/Calendario no disponible/);
+  assert.match(desktopFeed(d,a,null,false),/—/);
+});
+test('desktop rail uses the same view preference fields without changing the mobile dashboard menu',()=>{
+  const d=newDashboard();
+  assert.doesNotMatch(sidebar(d),/data-pref="mode"/);
+  for(const pref of ['mode','sort','layout']){
+    assert.ok(sidebar(d,true).includes('data-pref="'+pref+'"'));
+    assert.ok(viewOptions(d).includes('data-pref="'+pref+'"'));
+  }
+  setMode(d.prefs,'smooth');
+  assert.match(sidebar(d,true),/data-pref="currency"/);
+  assert.match(sidebar(d,true),/data-pref="sma"/);
 });

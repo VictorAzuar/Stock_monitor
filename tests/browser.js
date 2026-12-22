@@ -38,7 +38,7 @@ try {
   assert.equal(manifest.errors.length,0);
   const { installabilityErrors }=await cdp.send('Page.getInstallabilityErrors');
   assert.deepEqual(installabilityErrors,[]);
-  for (const [w,h,n] of [[320,720,1],[360,800,1],[412,915,1],[640,1024,2],[740,360,3],[915,412,3],[1024,768,3],[1280,920,3],[1600,900,4]]) {
+  for (const [w,h,n] of [[320,720,1],[360,800,1],[412,915,1],[640,1024,2],[740,360,3],[915,412,3],[1024,768,3],[1280,920,4],[1600,900,5]]) {
     await size(w,h);
     const dimensions=await page.evaluate(() => [document.documentElement.scrollWidth,
       getComputedStyle(document.querySelector('#board')).gridTemplateColumns.split(' ').length]);

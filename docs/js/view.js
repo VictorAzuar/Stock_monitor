@@ -22,21 +22,29 @@ const pct = n => Number.isFinite(n) ? num(n,true) + ' %' : '—';
 const sign = n => n > 0 ? 'gain' : n < 0 ? 'loss' : '';
 const menus = ['network','bars','processor','car','plane','shirt','globe'];
 
-export function sidebar(d) {
-  return `<nav><div class="row"><h3>Colecciones</h3>${btn('create','add','Crear colección')}</div>
+export function sidebar(d,quick=false) {
+  return `<nav aria-label="Colecciones"><div class="row"><h3>Colecciones</h3>${btn('create','add','Crear colección')}</div>
     ${d.collections.map(c => `<button class="collection ${c.id === d.prefs.collection ? 'selected' : ''}" data-act="group" data-id="${esc(c.id)}">
       ${icon(menus[Number(c.id.split('-')[1])] || 'folder')}<span>${esc(c.name)}</span><small>${c.assets.filter(id => availableAsset(instrument(d,id))).length}</small></button>`).join('')}
-    </nav><div class="side-actions">
+    </nav>${quick?`<div class="rail-visual"><h3>Vista</h3>
+    ${visualizationFields(d)}
+    <div class="rail-shortcuts">
+      ${action('appearance','Estilo y presets','theme')}
+      ${action('fullscreen',fullscreenLabel(),'expand')}
+      ${action('theme','Cambiar tema',d.prefs.theme === 'dark' ? 'theme' : 'moon')}
+      ${action('manage','Gestionar colección','more')}
+    </div></div>`: ''}<div class="side-actions">
     ${action('manual','Noticias y eventos','news') }
     ${action('relations','Entidades y vínculos','network')}
     ${action('transfer','Importar y exportar','data')}
     ${action('settings','Configuración','settings')}</div>`;
 }
 
-export function header(d,connected,diag,owner=false) {
+export function header(d,connected,diag,owner=false,railOpen=false) {
   const ready = connected && diag && Object.values(diag).every(x => x.ok);
   const state = ready ? 'Conectado' : connected ? (diag ? (owner?'Revisar proveedores':'Datos no disponibles') : 'Sesión iniciada') : 'Sin conectar';
   return `<div class="top-tools">
+    <button class="icon rail-toggle" type="button" data-act="rail" aria-controls="rail" aria-expanded="${railOpen}" aria-label="${railOpen?'Cerrar':'Abrir'} barra lateral" title="${railOpen?'Cerrar':'Abrir'} barra lateral">${icon('menu')}</button>
     ${btn('view-options','sliders','Opciones de visualización')}
     ${btn('refresh','refresh','Actualizar')}
     </div><button class="dashboard-switch" data-act="menu" aria-label="Cambiar dashboard: ${esc(current(d).name)}">
@@ -58,15 +66,20 @@ export function controls(d,count) {
     ${btn('quick-mode',p.mode === 'cards' ? (next==='calendar'?'calendar':'bars') : 'grid',p.mode === 'cards' ? 'Ver '+modes[next] : 'Volver a tarjetas','quick-mode')}</div>
     <small id="rank-status" class="rank-status" role="status"></small>`;
 }
-export function viewOptions(d) {
+function visualizationFields(d) {
   const p = d.prefs;
-  return `<div class="stack">
-    <label>Visualización<select data-pref="mode">${options(modes,p.mode)}</select></label>
+  return `<label>Visualización<select data-pref="mode">${options(modes,p.mode)}</select></label>
     ${!['cards','calendar'].includes(p.mode) ? `<label>Divisa de comparación<select data-pref="currency">${options({local:'Divisa local',EUR:'EUR',USD:'USD'},p.currency)}</select></label>${p.mode === 'smooth' ? `<label>Periodos de la media<input aria-label="Periodos de la media" data-pref="sma" type="number" min="2" max="50" value="${p.sma}"></label>` : ''}<details><summary>Cómo se calcula</summary><p class="hint">${p.mode === 'normalized' ? 'Base 0 % en la primera muestra válida de cada serie.' : 'Cambio entre muestras consecutivas. Se omiten los saltos intradía.'} ${p.currency === 'local' ? 'En divisa local, sin conversión.' : 'Solo con cambios de la misma fecha o intervalo.'}</p></details>` : ''}
     ${p.mode === 'cards' ? `<label>Orden de tarjetas<select data-pref="sort">${options({gains:'Mayor subida',losses:'Mayor caída',custom:'Orden manual'},p.sort)}</select></label>
-    <label>Densidad<select data-pref="layout">${options({normal:'Normal',compact:'Compacta'},p.layout)}</select></label>` : ''}
+    <label>Densidad<select data-pref="layout">${options({normal:'Normal',compact:'Compacta'},p.layout)}</select></label>` : ''}`;
+}
+const fullscreenLabel=()=>typeof document!=='undefined' && document.fullscreenElement?'Salir de pantalla completa':'Pantalla completa';
+export function viewOptions(d) {
+  const p=d.prefs;
+  return `<div class="stack">
+    ${visualizationFields(d)}
     ${action('appearance','Estilo y presets','theme')}
-    ${action('fullscreen',typeof document!=='undefined' && document.fullscreenElement?'Salir de pantalla completa':'Pantalla completa','expand')}
+    ${action('fullscreen',fullscreenLabel(),'expand')}
     <div class="actions">${action('manage','Gestionar colección','more')}${action('theme','Cambiar tema',p.theme === 'dark' ? 'theme' : 'moon')}</div>
     <p class="hint">Mercados activos: EE. UU. · Nasdaq, NYSE y otras bolsas compatibles. Las cotizaciones internacionales guardadas se conservan ocultas.</p>
     ${action('settings','Configuración','settings')}</div>`;
@@ -134,6 +147,33 @@ export function compactFeed(d,a,record,connected) {
     <span>${icon('news')}Noticias <b>${count(news)}</b></span>
     ${record?.feed?.issues?.length ? '<small class="error">Cobertura parcial</small>' : ''}
   </button>`;
+}
+
+// Desktop counters are independent buttons; the detail is rendered in a fixed overlay.
+export function desktopFeed(d,a,record,connected) {
+  const { news, events } = itemsFor(d,a,record?.feed?.entries);
+  const calendar=calendarState(record,events.length,connected);
+  const partial=record?.feed?.issues?.length;
+  const newsCount=record?.loadingFeed ? (news.length?news.length+'+':'…')
+    : partial ? (news.length?news.length+'+':'—') : news.length || (connected && record?.feed ? 0 : '—');
+  const button=(kind,key,label,count,title)=>`<button type="button" class="feed-trigger" data-act="open-${kind}" data-id="${esc(a.id)}" aria-controls="feed-popover" aria-expanded="false" title="${esc(title)}" aria-label="${esc(label+' de '+a.ticker+': '+count)}">${icon(key)}<span>${label}</span><b>${esc(count)}</b></button>`;
+  return `<div class="desktop-feed">${button('events','calendar','Eventos',calendar.count,calendar.label)}
+    ${button('news','news','Noticias',newsCount,record?.feed?.issues?.length?'Cobertura parcial':'Ver noticias')}</div>`;
+}
+
+export function desktopFeedContent(d,a,record,connected,kind) {
+  const { news, events }=itemsFor(d,a,record?.feed?.entries);
+  const isEvents=kind==='events';
+  const entries=isEvents?events:news;
+  const calendar=calendarState(record,events.length,connected);
+  const message=isEvents ? calendar.label+(record?.feed?.eventError?' · '+describe(record.feed.eventError):'')
+    : record?.loadingFeed?'Consultando…':connected?'Sin titulares disponibles':'Sin conectar';
+  return `<div class="feed-popover-body">
+    ${entries.map(n=>article(n,d,a)).join('') || `<small>${esc(message)}</small>`}
+    ${entries.length && isEvents && record?.feed?.eventStatus!=='ok'?`<small>${esc(message)}</small>`:''}
+    ${compactIssues(record?.feed?.issues || [],!!entries.length)}
+    ${action('manual','Añadir noticia o evento','add','text',a.id)}
+    </div>`;
 }
 
 export function quoteView(q) {

@@ -8,12 +8,21 @@ import { Session, describe } from './market-data.js';
 import { tabCacheEnabled, setTabCachePreference, TabMarketCache } from './market-cache.js';
 import { collect, itemsFor } from './news.js';
 import { draw, dispose } from './charts.js';
-import { action, btn, esc, header, sidebar, controls, notice, cardHead, priceView, feed, compactFeed, comparison } from './view.js';
+import { action, btn, esc, header, sidebar, controls, notice, cardHead, priceView, feed, compactFeed, desktopFeed, desktopFeedContent, comparison } from './view.js';
 import * as dialogs from './dialogs.js';
 
 const $ = s => document.querySelector(s);
 const { modal, show } = dialogs;
 const board = $('#board');
+const desktop = matchMedia('(min-width: 1000px) and (hover: hover) and (pointer: fine)');
+const railKey='tensorthal.stock.v1.rail-open';
+let railOpen=false;
+try { railOpen=localStorage.getItem(railKey)==='true'; } catch {/* Device preference only. */}
+const popover=document.createElement('section');
+popover.id='feed-popover'; popover.className='feed-popover'; popover.hidden=true;
+popover.setAttribute('role','region'); popover.setAttribute('aria-labelledby','feed-popover-title');
+document.body.append(popover);
+let activeFeed=null, leaveTimer;
 let d, origin = '', session = null, diag = null, epoch = 0, auto, toastTimer, frame;
 let assets = [], observer, remote = [], selected, compareChart, expanded;
 let expandedZoom=false;
@@ -106,6 +115,7 @@ function applyStyle(style,id='') {
   d.prefs.stylePresetId=id;
   const stored=persist();
   setAppearance();
+  renderSidebar();
   if(d.prefs.mode==='cards') for(const a of assets) paint(a,'price');
   else if(d.prefs.mode==='calendar') paintCalendar();
   else plotComparison();
@@ -115,7 +125,115 @@ function appearanceDialog(saved=false) {
   dialogs.appearance(d,saved);
   previewAppearance();
 }
+function renderSidebar() {
+  const rail=$('#rail');
+  const pref=rail.contains(document.activeElement)?document.activeElement.dataset.pref:null;
+  rail.innerHTML=sidebar(d,true);
+  if(pref)rail.querySelector('[data-pref="'+pref+'"]')?.focus({preventScroll:true});
+  syncRail();
+}
+function syncRail() {
+  $('.shell').classList.toggle('rail-open',railOpen);
+  const toggle=$('#top .rail-toggle');
+  if(toggle) {
+    toggle.setAttribute('aria-expanded',String(railOpen));
+    toggle.title=railOpen?'Cerrar barra lateral':'Abrir barra lateral';
+    toggle.setAttribute('aria-label',toggle.title);
+  }
+}
+function toggleRail() {
+  closeFeedPopover();
+  railOpen=!railOpen;
+  try { localStorage.setItem(railKey,String(railOpen)); } catch {/* Works for this page. */}
+  syncRail();
+}
+
+function feedAnchor() {
+  return activeFeed?.card.querySelector('[data-act="open-'+activeFeed.kind+'"]');
+}
+function updateFeedTrigger() {
+  feedAnchor()?.setAttribute('aria-expanded','true');
+}
+function placeFeedPopover() {
+  const anchor=feedAnchor();
+  if(!anchor || !anchor.isConnected) return closeFeedPopover();
+  const rect=anchor.getBoundingClientRect(), margin=8;
+  const {clientWidth:w,clientHeight:h}=document.documentElement;
+  if(rect.bottom<0 || rect.top>h) return closeFeedPopover();
+  const width=Math.min(380,w-margin*2);
+  const below=h-rect.bottom-margin, above=rect.top-margin;
+  const down=below>=Math.min(300,above);
+  popover.style.width=width+'px';
+  popover.style.maxHeight=Math.min(440,Math.max(0,down?below:above))+'px';
+  popover.style.left=Math.max(margin,Math.min(rect.left,w-width-margin))+'px';
+  popover.style.top=(down?rect.bottom:Math.max(margin,rect.top-popover.offsetHeight))+'px';
+}
+function refreshFeedPopover() {
+  if(!activeFeed)return;
+  const a=instrument(d,activeFeed.id);
+  if(!a)return closeFeedPopover();
+  const content=popover.querySelector('.feed-popover-content');
+  const html=desktopFeedContent(d,a,records.get(a.id),!!session,activeFeed.kind);
+  // Don't replace links or expanded summaries for unrelated price/quote updates.
+  if(activeFeed.html!==html) {
+    const scroll=content.scrollTop;
+    content.innerHTML=html; activeFeed.html=html; content.scrollTop=scroll;
+  }
+  updateFeedTrigger();
+  placeFeedPopover();
+}
+function openFeedPopover(a,kind,keyboard=false) {
+  const card=cards.get(a.id);
+  if(!card)return;
+  if(activeFeed?.id===a.id && activeFeed.kind===kind)return closeFeedPopover();
+  closeFeedPopover(false,false);
+  activeFeed={id:a.id,kind,card};
+  popover.innerHTML=`<div class="feed-popover-head"><h3 id="feed-popover-title" tabindex="-1">${esc(a.ticker)} · ${kind==='events'?'Próximos eventos':'Noticias'}</h3>${btn('close-feed','close','Cerrar detalle')}</div><div class="feed-popover-content"></div>`;
+  popover.hidden=false;
+  refreshFeedPopover();
+  // Keyboard activation moves focus into the detail; mouse activation can keep scrubbing.
+  if(keyboard && activeFeed)popover.querySelector('h3').focus();
+}
+function closeFeedPopover(restoreFocus=false,reorder=true) {
+  clearTimeout(leaveTimer);
+  if(!activeFeed)return;
+  const anchor=feedAnchor();
+  anchor?.setAttribute('aria-expanded','false');
+  activeFeed=null;
+  popover.hidden=true;
+  popover.replaceChildren();
+  if(restoreFocus)anchor?.focus();
+  if(reorder)scheduleOrder();
+}
+function withinFeed(target) {
+  return target instanceof Node && (popover.contains(target) || activeFeed?.card.contains(target));
+}
+function leaveFeed(e) {
+  if(e.pointerType==='touch'||!activeFeed||withinFeed(e.relatedTarget))return;
+  clearTimeout(leaveTimer);
+  leaveTimer=setTimeout(()=>closeFeedPopover(),160);
+}
+function cancelLeave() {clearTimeout(leaveTimer);}
+// An expanded summary or a newly loaded feed can change the panel's height.
+new ResizeObserver(()=>{if(activeFeed)placeFeedPopover();}).observe(popover);
+popover.addEventListener('pointerenter',cancelLeave);
+popover.addEventListener('pointerleave',leaveFeed);
+document.addEventListener('pointerdown',e=>{
+  if(activeFeed&&!withinFeed(e.target))closeFeedPopover();
+},true);
+document.addEventListener('keydown',e=>{
+  if(e.key==='Escape'&&activeFeed){e.preventDefault();closeFeedPopover(true);}
+});
+window.addEventListener('resize',()=>closeFeedPopover());
+window.addEventListener('scroll',()=>closeFeedPopover(),{passive:true});
+desktop.addEventListener('change',()=>{
+  closeFeedPopover();
+  if(d.prefs.mode==='cards')for(const a of assets)paint(a,'feed');
+});
+document.addEventListener('fullscreenchange',renderSidebar);
+
 function render() {
+  closeFeedPopover(false,false);
   invalidate();
   observer?.disconnect();
   visible.clear();
@@ -127,8 +245,8 @@ function render() {
   previousMode=p.mode;
   assets = current(d).assets.map(id => instrument(d,id)).filter(a => availableAsset(a) && (p.mode==='calendar'||!unavailable.has(a.id)));
   setAppearance();
-  $('#top').innerHTML = header(d,!!session,diag,isOwner());
-  $('#rail').innerHTML = sidebar(d);
+  $('#top').innerHTML = header(d,!!session,diag,isOwner(),railOpen);
+  renderSidebar();
   $('#controls').innerHTML = controls(d,assets.length);
   $('#connection').innerHTML = notice(!!session,origin,diag,guestView(),isOwner());
   board.className = p.mode === 'cards' ? 'grid' + (p.layout === 'compact' ? ' compact' : '') : p.mode==='calendar'?'calendar-board':'compare';
@@ -149,6 +267,8 @@ function render() {
       const node = document.createElement('article');
       node.dataset.id = a.id;
       node.className = 'card';
+      node.addEventListener('pointerenter',()=>{if(activeFeed?.card===node)cancelLeave();});
+      node.addEventListener('pointerleave',e=>{if(activeFeed?.card===node)leaveFeed(e);});
       node.innerHTML = cardHead(a) + '<div class="body"></div><div class="bottom"></div>';
       board.append(node);
       cards.set(a.id,node);
@@ -182,10 +302,10 @@ function refresh() {
 
 const rankedMode=()=>d.prefs.mode==='cards' && d.prefs.sort!=='custom';
 function scheduleOrder() {
-  if (d.prefs.mode!=='cards' || rankFrame || rankTouch.size) return;
+  if (d.prefs.mode!=='cards' || rankFrame || rankTouch.size || activeFeed) return;
   rankFrame=requestAnimationFrame(()=>{
     rankFrame=0;
-    if (rankTouch.size || d.prefs.mode!=='cards') return;
+    if (rankTouch.size || activeFeed || d.prefs.mode!=='cards') return;
     const ranked=rankAssets(assets,records,d.prefs.window,d.prefs.sort);
     // Move existing card nodes only; charts, feeds and custom collection order stay intact.
     ranked.forEach(({asset},index)=>{
@@ -289,8 +409,14 @@ function paint(a,part='all') {
     if (expanded === a.id && modal.open && modal.dataset.kind === 'expanded') paintPrice(modal,a,r,true);
   }
   if (part !== 'price') {
-    node.querySelector('.bottom').innerHTML = d.prefs.layout === 'compact'
+    const bottom=node.querySelector('.bottom');
+    const markup=desktop.matches ? desktopFeed(d,a,r,!!session) : d.prefs.layout === 'compact'
       ? compactFeed(d,a,r,!!session) : feed(d,a,r,more.has(a.id),!!session);
+    // Keep an active keyboard anchor stable when background data updates its counter.
+    const focused=bottom.contains(document.activeElement)?document.activeElement.dataset.act:null;
+    bottom.innerHTML=markup;
+    if(focused)bottom.querySelector('[data-act="'+focused+'"]')?.focus({preventScroll:true});
+    if(activeFeed?.id===a.id)refreshFeedPopover();
     if (expanded === a.id && modal.open && modal.dataset.kind === 'feed')
       modal.querySelector('.feed-content').innerHTML = feed(d,a,r,true,!!session,true);
   }
@@ -534,7 +660,7 @@ function dataset(asCsv) {
   download('stock-records.json',JSON.stringify({ schemaVersion:1, exportedAt:seconds(), dashboard:d, entries },null,2));
 }
 
-async function click(act,id) {
+async function click(act,id,keyboard=false) {
   const a = instrument(d,id);
   const c = current(d);
   switch (act) {
@@ -545,6 +671,10 @@ async function click(act,id) {
     case 'calendar-prev': calendarAnchor=(calendarExpanded?shiftPeriod:shiftCalendar)(calendarAnchor,calendarScale(),-1);return paintCalendar(true);
     case 'calendar-next': calendarAnchor=(calendarExpanded?shiftPeriod:shiftCalendar)(calendarAnchor,calendarScale(),1);return paintCalendar(true);
     case 'calendar-today': calendarAnchor=today();return paintCalendar(true);
+    case 'rail': return toggleRail();
+    case 'open-events': return openFeedPopover(a,'events',keyboard);
+    case 'open-news': return openFeedPopover(a,'news',keyboard);
+    case 'close-feed': return closeFeedPopover(true);
     case 'fullscreen': {
       modal.close();
       try {
@@ -598,7 +728,7 @@ async function click(act,id) {
       const result = await currentSession.diagnostics();
       if (currentSession !== session) return;
       diag = result;
-      $('#top').innerHTML = header(d,true,diag,isOwner());
+      $('#top').innerHTML = header(d,true,diag,isOwner(),railOpen);
       if ($('#diagnostics')) $('#diagnostics').innerHTML = dialogs.diagnostics(diag);
       $('#connection').innerHTML = notice(true,origin,diag,guestView(),isOwner());
       const checks = $('#diagnostics');
@@ -681,6 +811,7 @@ async function click(act,id) {
       d.prefs.layout = d.prefs.layout === 'compact' ? 'normal' : 'compact';
       board.classList.toggle('compact',d.prefs.layout === 'compact');
       persist();
+      renderSidebar();
       $('#controls').innerHTML = controls(d,assets.length);
       for (const asset of assets) paint(asset);
       return;
@@ -717,6 +848,13 @@ function errorText(e) {
 document.addEventListener('click',async e => {
   const button = e.target.closest('[data-act]');
   if (!button || button.disabled) return;
+  const simpleFeed=['open-events','open-news','close-feed'].includes(button.dataset.act);
+  if(activeFeed&&!simpleFeed)closeFeedPopover();
+  if(simpleFeed) {
+    try { await click(button.dataset.act,button.dataset.id,e.detail===0); }
+    catch (err) { report(errorText(err)); }
+    return;
+  }
   button.disabled=true;
   try { await click(button.dataset.act,button.dataset.id); }
   catch (err) { report(errorText(err)); }
@@ -858,13 +996,14 @@ document.addEventListener('change',async e => {
   if (pref === 'layout') {
     d.prefs.layout = t.value === 'compact' ? 'compact' : 'normal';
     board.classList.toggle('compact',d.prefs.layout === 'compact');
-    persist(); modal.close();
+    persist(); renderSidebar(); modal.close();
     for (const asset of assets) paint(asset);
     return;
   }
   if (pref === 'sort') {
     if (!['gains','losses','custom'].includes(d.prefs.sort)) d.prefs.sort='gains';
     persist();
+    renderSidebar();
     if (d.prefs.sort==='custom') rankScan=null;
     scheduleOrder(); startRankScan();
     return;

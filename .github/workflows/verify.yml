@@ -34,3 +34,4 @@ jobs:
       - run: node tests/provider-runtime.js
       - run: npx playwright install --with-deps --only-shell chromium
       - run: npm run test:browser
+      - run: node tests/desktop.js
